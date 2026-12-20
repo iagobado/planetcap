@@ -1,0 +1,8 @@
+# Reglas obligatorias de inicio para Cline
+
+Antes de proponer un plan, responder sobre la arquitectura o editar cualquier archivo en este repositorio:
+1. Lee obligatoriamente `AGENTS.md` y sigue todas sus reglas sin excepciones.
+2. Lee obligatoriamente `docs/ROADMAP.md` para conocer la fase actual y qué está ya implementado.
+3. Si existe cualquier otro archivo `.md` relevante dentro de `docs/`, consúltalo antes de diseñar o refactorizar.
+4. No inventes firmas de APIs, flags de CMake ni cabeceras: si tienes dudas sobre una librería del sistema (`libindi`, Qt5, GTest, SDKs), verifica primero en `/usr/include/` o con los archivos del propio repositorio.
+5. Antes de dar cualquier tarea por completada, ejecuta `cmake --build build --parallel` y `ctest --test-dir build --output-on-failure` y comprueba que pasan en verde.

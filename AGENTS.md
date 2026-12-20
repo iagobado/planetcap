@@ -34,3 +34,14 @@ Antes de dar una tarea por terminada, ejecutar y confirmar que pasan en verde:
 - **Cero alucinaciones:** No inventes funciones, cabeceras, flags de CMake, APIs de `libindi` ni firmas de SDKs de cámaras. Si no estás seguro de una firma o detalle exacto, dilo explícitamente o compruébalo en los archivos locales del sistema (ej. `/usr/include/`) antes de escribir código.
 - **Respuestas deterministas y directas:** Prioriza soluciones precisas, mínimas y verificables sobre suposiciones o alternativas especulativas.
 - **No des nada por hecho:** No afirmes que algo compila, pasa tests o es seguro en memoria sin haber ejecutado antes el comando de verificación correspondiente.
+
+## 7. Reglas de Concurrencia y Multihilo (Especialmente en `CaptureEngine`)
+- **Gestión de vida de los hilos:** Usar `std::jthread` (C++20) con `std::stop_token` o un flag `std::atomic<bool>` explícito. Nunca dejar un `std::thread` sin `join()` en el destructor ni usar `detach()`.
+- **Orden de memoria en `std::atomic`:** No usar `std::memory_order_relaxed` para sincronizar datos compartidos entre hilos (solo es válido para contadores independientes como `dropped_frames_`). Para publicar o consumir datos en el *ring buffer* usar estrictamente `release`/`acquire`.
+- **Sin `std::mutex` ni bloqueos en el Hot Path:** El hilo productor (`ICamera::grab_frame` -> `FrameRingBuffer::try_push`) no debe bloquearse esperando a disco ni a la UI.
+- **Cierre ordenado (Graceful Shutdown):** Al detener la captura:
+  1. Señalizar parada al hilo productor (`stop_requested`).
+  2. Esperar a que termine (`join`).
+  3. Permitir que el hilo consumidor vacíe los frames pendientes del `FrameRingBuffer` y cierre el `SerWriter` (para no corromper la cabecera SER).
+- **Verificación de carreras de datos:** Al diseñar o modificar código multihilo, proponer y validar tests bajo estrés (múltiples iteraciones productor/consumidor) comprobando `dropped_frames_` y que no hay corrupción de memoria.
+- **Prohibido adivinar en librerías externas:** Antes de incluir cabeceras de `libindi`, Qt5 o SDKs de cámaras, comprobar que existen y cómo se llaman sus métodos en `/usr/include/` (por ejemplo, `ls /usr/include/libindi/`).
