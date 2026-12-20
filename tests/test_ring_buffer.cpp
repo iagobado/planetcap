@@ -24,6 +24,11 @@ TEST(RingBufferTest, PushAndPopPreservesOrderAndData) {
     EXPECT_EQ(rb.size(), 0U);
 }
 
+TEST(RingBufferTest, CapacityExcludesSentinelSlot) {
+    FrameRingBuffer rb(4, 16);
+    EXPECT_EQ(rb.capacity(), 4U);
+}
+
 TEST(RingBufferTest, DropsFramesWhenFull) {
     FrameRingBuffer rb(2, 8);
     std::vector<uint8_t> payload(8, 7);

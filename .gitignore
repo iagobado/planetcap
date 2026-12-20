@@ -7,3 +7,4 @@ compile_commands.json
 *.so
 *.ser
 *.avi
+planetcap_snapshot_*.png

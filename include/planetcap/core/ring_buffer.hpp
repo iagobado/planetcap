@@ -81,6 +81,10 @@ public:
     // Tamaño máximo de payload por slot. Fijo tras la construcción.
     [[nodiscard]] std::size_t max_frame_bytes() const noexcept { return max_frame_bytes_; }
 
+    // Capacidad útil en frames (excluye el slot centinela interno). Fija tras
+    // la construcción. Útil para calcular el % de ocupación (size()/capacity()).
+    [[nodiscard]] std::size_t capacity() const noexcept { return capacity_ - 1; }
+
 private:
     uint8_t* slot_ptr(std::size_t index) noexcept {
         return storage_.data() + (index * max_frame_bytes_);

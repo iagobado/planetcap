@@ -20,9 +20,33 @@ target_compile_options(planetcap_core PRIVATE -Wall -Wextra -Wpedantic)
 find_package(Threads REQUIRED)
 target_link_libraries(planetcap_core PUBLIC Threads::Threads)
 
-# Ejecutable principal
-add_executable(planetcap src/main.cpp)
-target_link_libraries(planetcap PRIVATE planetcap_core)
+# Ejecutable principal (UI Qt: preview OpenGL + paneles). Se omite si Qt5 no
+# está disponible o si PLANETCAP_BUILD_UI=OFF, para no romper builds de core.
+option(PLANETCAP_BUILD_UI "Construir la interfaz gráfica Qt (preview OpenGL)" ON)
+
+set(PLANETCAP_UI_FOUND OFF)
+if(PLANETCAP_BUILD_UI)
+    find_package(Qt5 COMPONENTS Widgets QUIET)
+    if(Qt5_FOUND)
+        set(PLANETCAP_UI_FOUND ON)
+    endif()
+endif()
+
+if(PLANETCAP_UI_FOUND)
+    add_executable(planetcap
+        src/ui/main.cpp
+        src/ui/preview_widget.cpp
+        src/ui/preview_controller.cpp
+        src/ui/histogram_widget.cpp
+        src/ui/control_panel.cpp
+        src/ui/main_window.cpp
+    )
+    target_include_directories(planetcap PRIVATE src/ui)
+    target_compile_options(planetcap PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(planetcap PRIVATE planetcap_core Qt5::Widgets Qt5::Gui)
+else()
+    message(STATUS "PlanetCap: UI Qt omitida (PLANETCAP_BUILD_UI=${PLANETCAP_BUILD_UI}, Qt5_FOUND=${Qt5_FOUND})")
+endif()
 
 # Benchmark local del pipeline de captura (no forma parte de planetcap_core)
 add_executable(planetcap_bench src/bench/capture_bench.cpp)

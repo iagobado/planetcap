@@ -1,5 +1,7 @@
 #include "planetcap/camera/mock_camera.hpp"
 #include "planetcap/core/capture_engine.hpp"
+#include "planetcap/core/null_writer.hpp"
+#include "planetcap/core/preview_buffer.hpp"
 #include "planetcap/core/ring_buffer.hpp"
 #include "planetcap/core/ser_writer.hpp"
 
@@ -155,4 +157,77 @@ TEST(CaptureEngineTest, RejectsConcurrentStartAndAppendsAfterStop) {
     writer.close();
     camera.stop_capture();
     std::filesystem::remove(path);
+}
+
+TEST(CaptureEngineTest, PublishesFramesToPreviewBuffer) {
+    constexpr uint32_t kWidth = 32;
+    constexpr uint32_t kHeight = 32;
+    constexpr std::size_t kFrameBytes = kWidth * kHeight;
+
+    MockCamera camera(kWidth, kHeight);
+    FrameRingBuffer ring(32, kFrameBytes);
+    NullWriter writer;
+    PreviewBuffer preview(kFrameBytes);
+
+    ASSERT_TRUE(camera.open());
+    ASSERT_TRUE(camera.start_capture());
+
+    CaptureEngine engine(camera, ring, writer, 20, 20, &preview);
+    ASSERT_TRUE(engine.start(0));
+
+    std::vector<uint8_t> out(kFrameBytes, 0);
+    FrameHeader header{};
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    bool got_frame = false;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (preview.try_read(header, out)) {
+            got_frame = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    engine.stop();
+    camera.stop_capture();
+
+    ASSERT_TRUE(got_frame);
+    EXPECT_EQ(header.width, kWidth);
+    EXPECT_EQ(header.height, kHeight);
+}
+
+TEST(CaptureEngineTest, SwapsActiveWriterWithoutMutex) {
+    constexpr uint32_t kWidth = 16;
+    constexpr uint32_t kHeight = 16;
+    constexpr std::size_t kFrameBytes = kWidth * kHeight;
+
+    MockCamera camera(kWidth, kHeight);
+    FrameRingBuffer ring(16, kFrameBytes);
+    NullWriter writer;
+
+    ASSERT_TRUE(camera.open());
+    ASSERT_TRUE(camera.start_capture());
+
+    CaptureEngine engine(camera, ring, writer, 20, 20);
+    ASSERT_TRUE(engine.start(0));
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (engine.written_frames() == 0) {
+        ASSERT_LT(std::chrono::steady_clock::now(), deadline);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    // Desactivar escritura en caliente: el consumidor debe observar el cambio
+    // con acquire y dejar de escribir sin dejar de drenar el ring.
+    engine.set_writer(nullptr);
+    EXPECT_EQ(engine.writer(), nullptr);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    const uint32_t after_swap = writer.frame_count();
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    const uint32_t later = writer.frame_count();
+
+    engine.stop();
+    camera.stop_capture();
+
+    EXPECT_EQ(after_swap, later);
 }

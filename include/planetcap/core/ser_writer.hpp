@@ -1,6 +1,6 @@
 #pragma once
 
-#include "planetcap/core/ring_buffer.hpp"
+#include "planetcap/core/frame_writer.hpp"
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -12,21 +12,7 @@
 
 namespace planetcap::core {
 
-enum class SerColorId : int32_t {
-    Mono = 0,
-    BayerRGGB = 8,
-    BayerGRBG = 9,
-    BayerGBRG = 10,
-    BayerBGGR = 11,
-    BayerCYYM = 16,
-    BayerYCMY = 17,
-    BayerYMCY = 18,
-    BayerMYYC = 19,
-    RGB = 100,
-    BGR = 101
-};
-
-class SerWriter {
+class SerWriter final : public IFrameWriter {
 public:
     SerWriter() = default;
     ~SerWriter() { close(); }
@@ -42,7 +28,7 @@ public:
               SerColorId color_id,
               std::string_view observer = "PlanetCap",
               std::string_view instrument = "",
-              std::string_view telescope = "") {
+              std::string_view telescope = "") override {
         close();
 
         file_.open(filepath, std::ios::binary | std::ios::out | std::ios::trunc);
@@ -71,7 +57,7 @@ public:
     }
 
     // Escribe un frame en crudo y guarda su timestamp (en ticks SER de 100ns)
-    bool write_frame(const FrameHeader& header, std::span<const uint8_t> data) {
+    bool write_frame(const FrameHeader& header, std::span<const uint8_t> data) override {
         if (!is_open_) {
             return false;
         }
@@ -89,7 +75,7 @@ public:
     }
 
     // Añade los timestamps al final, actualiza frame_count en la cabecera y cierra
-    void close() {
+    void close() override {
         if (!is_open_) {
             return;
         }
@@ -107,13 +93,13 @@ public:
         is_open_ = false;
     }
 
-    [[nodiscard]] bool is_open() const noexcept { return is_open_; }
-    [[nodiscard]] uint32_t frame_count() const noexcept { return frame_count_; }
+    [[nodiscard]] bool is_open() const noexcept override { return is_open_; }
+    [[nodiscard]] uint32_t frame_count() const noexcept override { return frame_count_; }
 
     // Reserva capacidad para al menos `frame_count` timestamps.
     // Llamar desde el hilo que posee el writer, antes de write_frame concurrente.
     // No es thread-safe con write_frame ni close.
-    void reserve_frames(uint32_t frame_count) { timestamps_.reserve(frame_count); }
+    void reserve_frames(uint32_t frame_count) override { timestamps_.reserve(frame_count); }
 
 private:
     static constexpr std::size_t kHeaderSize = 178;

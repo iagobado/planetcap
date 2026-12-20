@@ -1,8 +1,9 @@
 #pragma once
 
 #include "planetcap/camera/icamera.hpp"
+#include "planetcap/core/frame_writer.hpp"
+#include "planetcap/core/preview_buffer.hpp"
 #include "planetcap/core/ring_buffer.hpp"
-#include "planetcap/core/ser_writer.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -42,19 +43,35 @@ class CaptureEngine {
 public:
     CaptureEngine(camera::ICamera& camera,
                   FrameRingBuffer& ring,
-                  SerWriter& writer,
+                  IFrameWriter& writer,
                   uint32_t grab_timeout_ms = 100,
-                  uint32_t idle_sleep_us = 200)
+                  uint32_t idle_sleep_us = 200,
+                  PreviewBuffer* preview = nullptr)
         : camera_(camera),
           ring_(ring),
-          writer_(writer),
+          preview_(preview),
           grab_timeout_ms_(grab_timeout_ms),
-          idle_sleep_us_(idle_sleep_us) {}
+          idle_sleep_us_(idle_sleep_us) {
+        writer_.store(&writer, std::memory_order_release);
+    }
 
     CaptureEngine(const CaptureEngine&) = delete;
     CaptureEngine& operator=(const CaptureEngine&) = delete;
 
     ~CaptureEngine() { stop(); }
+
+    // Intercambia el escritor activo (p. ej. NullWriter ↔ SerWriter) de forma
+    // segura sin std::mutex: el hilo consumidor lo observa con acquire en cada
+    // frame. `writer` puede ser nullptr para capturar sin escribir (solo preview).
+    // Debe llamarse desde el hilo de control; para abrir/cerrar el SER con
+    // seguridad, hacerlo con el motor parado (stop() -> swap -> start()).
+    void set_writer(IFrameWriter* writer) noexcept {
+        writer_.store(writer, std::memory_order_release);
+    }
+
+    [[nodiscard]] IFrameWriter* writer() const noexcept {
+        return writer_.load(std::memory_order_acquire);
+    }
 
     // Lanza los dos hilos. `max_frames == 0` no limita la captura.
     // Un frame cuenta para el límite cuando grab_frame lo entrega con tamaño válido,
@@ -65,7 +82,11 @@ public:
         if (producer_.joinable() || consumer_.joinable()) {
             return false;
         }
-        if (!camera_.is_open() || !writer_.is_open() || ring_.max_frame_bytes() == 0) {
+        IFrameWriter* active_writer = writer_.load(std::memory_order_acquire);
+        if (!camera_.is_open() || ring_.max_frame_bytes() == 0) {
+            return false;
+        }
+        if (active_writer != nullptr && !active_writer->is_open()) {
             return false;
         }
 
@@ -76,10 +97,10 @@ public:
             return false;
         }
 
-        if (max_frames > 0) {
-            const uint64_t need = static_cast<uint64_t>(writer_.frame_count()) + max_frames;
+        if (max_frames > 0 && active_writer != nullptr) {
+            const uint64_t need = static_cast<uint64_t>(active_writer->frame_count()) + max_frames;
             if (need <= std::numeric_limits<uint32_t>::max()) {
-                writer_.reserve_frames(static_cast<uint32_t>(need));
+                active_writer->reserve_frames(static_cast<uint32_t>(need));
             }
         }
 
@@ -228,7 +249,14 @@ private:
             }
 
             const std::span<const uint8_t> payload(pop_.data(), nbytes);
-            if (writer_.write_frame(header, payload)) {
+            if (preview_ != nullptr) {
+                preview_->try_publish(header, payload);
+            }
+            IFrameWriter* active_writer = writer_.load(std::memory_order_acquire);
+            if (active_writer == nullptr) {
+                continue;
+            }
+            if (active_writer->write_frame(header, payload)) {
                 written_frames_.fetch_add(1, std::memory_order_relaxed);
             } else {
                 write_errors_.fetch_add(1, std::memory_order_relaxed);
@@ -240,7 +268,8 @@ private:
 
     camera::ICamera& camera_;
     FrameRingBuffer& ring_;
-    SerWriter& writer_;
+    std::atomic<IFrameWriter*> writer_{nullptr};
+    PreviewBuffer* preview_;
     uint32_t grab_timeout_ms_;
     uint32_t idle_sleep_us_;
     uint64_t max_frames_{0};
