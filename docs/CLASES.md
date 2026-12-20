@@ -126,14 +126,24 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` en controles clave, `setTabOrder` lógico (slider ganancia → spinbox ganancia → slider exposición → spinbox exposición → Rec → Snapshot) y mnemónicos (`&Ganancia`, `&Exposición`, `&Snapshot PNG`).
 - **MVP:** el ROI no se cambia en caliente (exigiría redimensionar ring y preview).
 
+### `GrabPanel`
+- **Ruta:** `src/ui/grab_panel.hpp/.cpp`
+- **Propósito:** pestaña **Grab** del panel derecho: configuración de captura y secuencias (widget de datos puro, sin lógica de captura).
+- **Controles:** carpeta base (`QLineEdit` + botón `…` con `QFileDialog`), vista previa de ruta automática, objetivo editable (`QComboBox` con sugerencias), modo `GrabMode { Libre, Single, Sequence }`, tipo de límite (Segundos/Frames) + valor, nº de vídeos, pausa, y checkbox "Aparcar montura (INDI Park)" deshabilitado hasta la Fase 3/4.
+- **API:** `mode()`, `baseDir()`, `target()`, `limitIsFrames()`, `limitValue()`, `videoCount()`, `pauseSeconds()`. La vista previa de ruta usa `core::build_output_dir()` y se actualiza al cambiar carpeta/objetivo.
+- **Estado:** `applyModeEnabledState()` habilita/deshabilita límite (solo Único/Secuencia) y vídeos/pausa (solo Secuencia); `applyLimitTypeState()` ajusta rango/sufijo/valor por defecto (30 s / 1000 frames). `setBusy(bool)` deshabilita los campos y añade el aviso `(deshabilitado durante una grabación/secuencia)` a sus tooltips mientras hay captura/secuencia activa (el checkbox de aparcado no se toca); al salir de busy se reaplica `applyModeEnabledState()`.
+- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` y `setTabOrder` lógico. Hilo GUI.
+
 ### `MainWindow`
 - **Ruta:** `src/ui/main_window.hpp/.cpp`
-- **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + panel de estado (FPS, uso del ring, dropped/errores, histograma).
-- **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`.
+- **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + `QTabWidget` (pestaña **Grab** bajo el histograma) + barra de estado con el progreso de la cola de captura.
+- **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`; `~MainWindow()` y `closeEvent()` para cierre seguro.
 - **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget` y `PreviewWidget`.
-- **Atajos:** `QShortcut` de ventana — **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`. El botón de tema expone `setAccessibleName`/`setAccessibleDescription`.
-- **Rec/Stop:** `stop() → abrir/cerrar SER → set_writer() → start()` (contrato de `CaptureEngine`).
-- **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI.
+- **Rec/Stop (`ActiveCapture { None, Libre, Sequence }`):** en modo **Libre** hace `stop()` → crea la carpeta y abre `SerWriter` → `set_writer()` → `start()` sobre la ruta automática `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_000.ser`. En modo **Único/Secuencia** construye una `CaptureSequence` (`buildSequence()`), la valida y la ejecuta en un `core::SequenceRunner` sobre un `std::jthread`; el preview se reanuda al terminar (`camera.start_capture()` + `engine.start()` con `NullWriter`).
+- **Cola/secuencia:** `QTimer` (~200 ms) → `onSequencePoll()` actualiza la barra de estado (`Cola: i/total (mm:ss)`), une el hilo y restaura el preview al completar/detener/fallar. `stopSequence()` señaliza `request_stop()`; `closeEvent()`/`~MainWindow()` hacen `request_stop()` + `join()` para no cortar a medias el SER. `runner_` se declara antes que `sequence_thread_` (el `jthread` se une antes de liberar el runner).
+- **Atajos:** `QShortcut` de ventana — **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`.
+- **Estado:** etiquetas FPS/ring/dropped/errores; `queue_label_` persistente en la `QStatusBar`. Mientras hay captura activa deshabilita `GrabPanel`.
+- **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI para la UI; el `SequenceRunner` corre en su `std::jthread`.
 
 ### `main` (`src/ui/main.cpp`)
 - **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, instancia `ThemeManager` y aplica el tema inicial (`Dark` por defecto; `--theme nightred` para arrancar en rojo nocturno), monta cámara/ring/writers/preview/engine, muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).

@@ -140,3 +140,110 @@ QSlider::handle:horizontal:pressed {
 QSlider::handle:horizontal:focus {
     border: 2px solid #f06060;
 }
+
+QTabWidget::pane {
+    border: 1px solid #661111;
+    background-color: #140000;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: #140000;
+    color: #c03030;
+    border: 1px solid #661111;
+    border-bottom: none;
+    padding: 6px 12px;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}
+
+QTabBar::tab:selected {
+    background-color: #2a0000;
+    color: #e05050;
+    border-color: #c03030;
+}
+
+QTabBar::tab:hover {
+    background-color: #2a0000;
+}
+
+QTabBar::tab:focus {
+    border: 2px solid #e05050;
+}
+
+QComboBox {
+    background-color: #140000;
+    color: #c03030;
+    border: 1px solid #661111;
+    border-radius: 3px;
+    padding: 2px 6px;
+}
+
+QComboBox:hover {
+    border: 1px solid #8a2020;
+}
+
+QComboBox:focus {
+    border: 2px solid #e05050;
+}
+
+QComboBox:disabled {
+    color: #6a1616;
+    border: 1px solid #3a0a0a;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #140000;
+    color: #c03030;
+    selection-background-color: #661111;
+    selection-color: #e05050;
+    border: 1px solid #661111;
+}
+
+QLineEdit {
+    background-color: #140000;
+    color: #c03030;
+    border: 1px solid #661111;
+    border-radius: 3px;
+    padding: 2px 4px;
+}
+
+QLineEdit:hover {
+    border: 1px solid #8a2020;
+}
+
+QLineEdit:focus {
+    border: 2px solid #e05050;
+}
+
+QLineEdit:disabled {
+    color: #6a1616;
+    border: 1px solid #3a0a0a;
+}
+
+QCheckBox {
+    color: #c03030;
+    spacing: 6px;
+}
+
+QCheckBox:disabled {
+    color: #6a1616;
+}
+
+QCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #661111;
+    border-radius: 2px;
+    background-color: #140000;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #661111;
+    border: 1px solid #c03030;
+}
+
+QCheckBox::indicator:disabled {
+    background-color: #1a0505;
+    border: 1px solid #3a0a0a;
+}

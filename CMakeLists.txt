@@ -42,6 +42,7 @@ if(PLANETCAP_UI_FOUND)
         src/ui/preview_controller.cpp
         src/ui/histogram_widget.cpp
         src/ui/control_panel.cpp
+        src/ui/grab_panel.cpp
         src/ui/main_window.cpp
         src/ui/theme_manager.cpp
         ${PLANETCAP_UI_RESOURCES}

@@ -139,3 +139,110 @@ QSlider::handle:horizontal:pressed {
 QSlider::handle:horizontal:focus {
     border: 2px solid #ff6060;
 }
+
+QTabWidget::pane {
+    border: 1px solid #333333;
+    background-color: #1e1e1e;
+    top: -1px;
+}
+
+QTabBar::tab {
+    background-color: #1e1e1e;
+    color: #c8c8d0;
+    border: 1px solid #333333;
+    border-bottom: none;
+    padding: 6px 12px;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}
+
+QTabBar::tab:selected {
+    background-color: #2a2a2a;
+    color: #ffffff;
+    border-color: #3a1d22;
+}
+
+QTabBar::tab:hover {
+    background-color: #2a2a2a;
+}
+
+QTabBar::tab:focus {
+    border: 2px solid #ff6060;
+}
+
+QComboBox {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #3a1d22;
+    border-radius: 3px;
+    padding: 2px 6px;
+}
+
+QComboBox:hover {
+    border: 1px solid #6a6a7a;
+}
+
+QComboBox:focus {
+    border: 2px solid #ff6060;
+}
+
+QComboBox:disabled {
+    color: #6a6a6a;
+    border: 1px solid #2a2a2a;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    selection-background-color: #b00020;
+    selection-color: #ffffff;
+    border: 1px solid #3a1d22;
+}
+
+QLineEdit {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #3a1d22;
+    border-radius: 3px;
+    padding: 2px 4px;
+}
+
+QLineEdit:hover {
+    border: 1px solid #6a6a7a;
+}
+
+QLineEdit:focus {
+    border: 2px solid #ff6060;
+}
+
+QLineEdit:disabled {
+    color: #6a6a6a;
+    border: 1px solid #2a2a2a;
+}
+
+QCheckBox {
+    color: #e0e0e0;
+    spacing: 6px;
+}
+
+QCheckBox:disabled {
+    color: #6a6a6a;
+}
+
+QCheckBox::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid #3a1d22;
+    border-radius: 2px;
+    background-color: #1e1e1e;
+}
+
+QCheckBox::indicator:checked {
+    background-color: #b00020;
+    border: 1px solid #d02040;
+}
+
+QCheckBox::indicator:disabled {
+    background-color: #2a2a2a;
+    border: 1px solid #333333;
+}
