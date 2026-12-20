@@ -49,6 +49,27 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Propósito:** histograma Mono8 de 256 bins sobre buffer aportado por el llamador.
 - **Notas:** *allocation-free*; función pura (segura en cualquier hilo).
 
+### `PixelFormatSpec` (struct) + `pixel_format_spec` (función)
+- **Ruta:** `include/planetcap/core/sequence.hpp`
+- **Propósito:** mapear `camera::PixelFormat` a los parámetros que necesita el escritor SER (`bytes_per_pixel`, `pixel_depth_bits`, `SerColorId`).
+- **Notas:** función pura/thread-safe. `Mono8/Mono16/RGB24` soportados; `Raw8/Raw16` devuelven `std::nullopt` (el patrón Bayer depende de la cámara).
+
+### `CaptureStep` (struct) + `CaptureSequence`
+- **Ruta:** `include/planetcap/core/sequence.hpp`
+- **Propósito:** modelo de una secuencia de grabación. Cada `CaptureStep` es un vídeo (objetivo `target`, `roi`, `exposure_us`, `gain`, `pixel_format`, `frame_limit` o `duration_ms`, metadatos SER). `CaptureSequence` agrupa pasos ordenados + `pause_between_ms` y valida (`validate() -> std::optional<std::string>`).
+- **Concurrencia:** no *thread-safe* (se configura antes de lanzar el runner). No está en el hot path.
+
+### Rutas automáticas (`capture_paths.hpp`)
+- **Ruta:** `include/planetcap/core/capture_paths.hpp`
+- **Propósito:** construir las rutas en disco de cada vídeo: `capture_base_dir()` (`$HOME/capturas`), `date_folder()` (`YYYY-MM-DD`), `build_output_dir(base,target,tp)`, `build_output_path(base,target,index,tp)` → `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_{index:03d}.ser`.
+- **Notas:** funciones puras/thread-safe (salvo `capture_base_dir`, que lee `$HOME`); saneado de componentes de ruta (evita `/` y `..`).
+
+### `SequenceRunner`
+- **Ruta:** `include/planetcap/core/sequence_runner.hpp`
+- **Propósito:** ejecutar una `CaptureSequence` de forma automática (configurar cámara → crear carpeta → abrir `SerWriter` → lanzar `CaptureEngine` → respetar `frame_limit`/`duration_ms` → pausa entre vídeos).
+- **API:** `run(sequence, std::stop_token = {})` (bloqueante, devuelve `true` si completó), `state()` (`SequenceState`), `current_step()`, `total_steps()`, `current_frames_written()`, `current_elapsed_ms()`, `last_output_path()`, `error()`, `base_dir()`.
+- **Concurrencia:** `run()` corre en un solo hilo; getters numéricos/estado con `std::atomic` (release/acquire), textos con `std::mutex` interno (plano de control). Parada ordenada vía `stop_token` (drena ring y cierra el SER). Posee su propio `SerWriter`; no es *allocation-free* (no es hot path).
+
 ### `CaptureEngine`
 - **Ruta:** `include/planetcap/core/capture_engine.hpp`
 - **Propósito:** orquesta 2 hilos — productor (`ICamera::grab_frame` → `FrameRingBuffer`) y consumidor (`FrameRingBuffer` → `PreviewBuffer` opcional → `IFrameWriter` activo).

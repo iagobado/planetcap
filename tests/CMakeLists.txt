@@ -8,6 +8,7 @@ add_executable(planetcap_tests
     test_preview_buffer.cpp
     test_histogram.cpp
     test_capture_engine.cpp
+    test_sequence.cpp
 )
 target_compile_options(planetcap_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(planetcap_tests PRIVATE planetcap_core GTest::gtest_main)

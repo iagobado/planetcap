@@ -28,6 +28,12 @@ Objetivo: Visualizar el stream de la `MockCamera` sin ahogar la CPU (Qt 5.15.8 n
 - [x] `Histogram` (`include/planetcap/core/histogram.hpp`): `compute_histogram_mono8` sobre 256 bins en buffer del llamador, *allocation-free*.
 - [x] Tests unitarios: `test_frame_writer.cpp`, `test_preview_buffer.cpp` (incluye estrés concurrente sin *tearing*), `test_histogram.cpp` y ampliación de `test_capture_engine.cpp` (preview + swap de writer). Suite: 19/19 en verde.
 
+### Bloque 2.2: Secuencias de grabación y rutas automáticas (Completado)
+- [x] Modelo de secuencia (`include/planetcap/core/sequence.hpp`): `CaptureStep` (objetivo + ROI/exposición/ganancia/formato + `frame_limit` y/o `duration_ms`), `CaptureSequence` (lista ordenada + `pause_between_ms` + `validate()`), `PixelFormatSpec`/`pixel_format_spec()` (mapeo `PixelFormat`→parámetros SER).
+- [x] Rutas automáticas (`include/planetcap/core/capture_paths.hpp`): `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_{index:03d}.ser`, base por defecto `$HOME/capturas`, saneado de componentes.
+- [x] `SequenceRunner` (`include/planetcap/core/sequence_runner.hpp`): ejecuta la secuencia paso a paso (configura cámara, crea carpeta, abre `SerWriter`, lanza `CaptureEngine`, respeta límite de frames o duración, pausa entre vídeos); `run(seq, stop_token)` bloqueante con parada ordenada; estado/progreso sondeables por *getters* (sin `std::function`). Sin Qt ni hardware real.
+- [x] Tests unitarios: `tests/test_sequence.cpp` (mapeo de formatos, validación, rutas, vídeo único, multi-vídeo con pausa, límite por duración, aborto con SER válido, fallo por ROI > ring).
+
 ### Bloque 2.1: UI Qt (Completado)
 - [x] Ventana principal con tema oscuro / modo noche (rojo) (`src/ui/theme.hpp`, `src/ui/main_window.*`).
 - [x] Zona central de *Preview* acelerada por GPU (OpenGL 3.3 Core, textura `GL_RED`/`GL_R8`; `src/ui/preview_widget.*`).
