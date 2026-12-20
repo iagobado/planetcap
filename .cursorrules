@@ -1,0 +1,15 @@
+# PlanetCap - C++20 Engineering Rules
+
+## Architecture & Performance
+- Language: C++20. Build system: CMake + Ninja.
+- Target hardware: Linux Debian 12 (x86_64), low-latency planetary imaging (100-300+ FPS).
+- HOT PATH (capture loop / ring buffer): NEVER allocate memory dynamically (`new`, `malloc`, `std::vector::push_back` without pre-allocation). Use pre-allocated ring buffers and `std::span`.
+- Prefer `std::unique_ptr` and RAII over raw owning pointers.
+
+## Decoupling & Testability
+- Keep hardware (ZWO/QHY SDKs, libindi) behind abstract interfaces (e.g., `ICamera`, `IMountGuider`) so core logic can be unit-tested with mocks in CI without physical hardware.
+- Keep UI code completely separated from `planetcap_core`.
+
+## Workflow
+- After editing C++ files, verify compilation with: `cmake --build build`
+- Run unit tests with: `ctest --test-dir build --output-on-failure`
