@@ -1,0 +1,81 @@
+/* Tema rojo nocturno para observación astronómica.
+   Colores base: fondo #050000, paneles #140000, texto/bordes rojos
+   #C03030 / #661111. Evita blancos, azules y verdes brillantes. */
+
+QMainWindow,
+QWidget {
+    background-color: #050000;
+    color: #c03030;
+}
+
+QToolBar {
+    background-color: #140000;
+    border: none;
+    spacing: 6px;
+    padding: 4px;
+}
+
+QGroupBox {
+    background-color: #140000;
+    border: 1px solid #661111;
+    border-radius: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+    color: #c03030;
+}
+
+QPushButton {
+    background-color: #140000;
+    color: #c03030;
+    border: 1px solid #661111;
+    border-radius: 4px;
+    padding: 6px 10px;
+}
+
+QPushButton:hover {
+    background-color: #2a0000;
+}
+
+QPushButton:pressed {
+    background-color: #661111;
+}
+
+QPushButton:checked {
+    background-color: #661111;
+    border: 1px solid #c03030;
+    color: #c03030;
+}
+
+QPushButton#recButton {
+    background-color: #661111;
+    border: 1px solid #c03030;
+    color: #c03030;
+    font-weight: bold;
+}
+
+QPushButton#recButton:hover {
+    background-color: #7a1616;
+}
+
+QSpinBox {
+    background-color: #140000;
+    color: #c03030;
+    border: 1px solid #661111;
+    border-radius: 3px;
+    padding: 2px 4px;
+}
+
+QLabel {
+    background-color: transparent;
+    color: #c03030;
+}
+
+QSplitter::handle {
+    background-color: #140000;
+}

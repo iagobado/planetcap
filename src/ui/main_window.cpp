@@ -6,7 +6,9 @@
 #include <QDateTime>
 #include <QDir>
 #include <QLabel>
+#include <QPushButton>
 #include <QSplitter>
+#include <QToolBar>
 #include <QVBoxLayout>
 #include <QWidget>
 
@@ -21,6 +23,7 @@ MainWindow::MainWindow(camera::ICamera& camera,
                        core::NullWriter& null_writer,
                        core::PreviewBuffer& preview,
                        core::CaptureEngine& engine,
+                       ThemeManager& theme,
                        QWidget* parent)
     : QMainWindow(parent),
       camera_(camera),
@@ -28,7 +31,8 @@ MainWindow::MainWindow(camera::ICamera& camera,
       ser_(ser),
       null_writer_(null_writer),
       preview_(preview),
-      engine_(engine) {
+      engine_(engine),
+      theme_(theme) {
     setWindowTitle(QStringLiteral("PlanetCap — Preview"));
     resize(1100, 720);
 
@@ -58,6 +62,18 @@ MainWindow::MainWindow(camera::ICamera& camera,
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({780, 320});
     setCentralWidget(splitter);
+
+    // Barra superior con el conmutador de tema (Oscuro <-> Rojo nocturno).
+    auto* toolbar = addToolBar(QStringLiteral("Principal"));
+    toolbar->setMovable(false);
+    theme_button_ = new QPushButton(QStringLiteral("Rojo nocturno"), toolbar);
+    theme_button_->setCheckable(true);
+    theme_button_->setToolTip(QStringLiteral("Alternar tema oscuro / rojo nocturno"));
+    toolbar->addWidget(theme_button_);
+    connect(theme_button_, &QPushButton::clicked, this, [this] { theme_.toggle(); });
+
+    theme_.setOnThemeChanged([this](Theme t) { updateTheme(t); });
+    updateTheme(theme_.current());
 
     controller_ = new PreviewController(
         preview_, ring_, engine_, *preview_widget_, *histogram_widget_,
@@ -123,6 +139,15 @@ void MainWindow::takeSnapshot() {
     if (!path.isEmpty()) {
         rec_label_->setText(QStringLiteral("Snapshot: %1").arg(path));
     }
+}
+
+void MainWindow::updateTheme(Theme theme) {
+    const bool night = (theme == Theme::NightRed);
+    if (theme_button_ != nullptr) {
+        theme_button_->setChecked(night);
+    }
+    histogram_widget_->setTheme(theme);
+    preview_widget_->setTheme(theme);
 }
 
 void MainWindow::onStats(const PreviewController::Stats& stats) {

@@ -33,6 +33,9 @@ if(PLANETCAP_BUILD_UI)
 endif()
 
 if(PLANETCAP_UI_FOUND)
+    # Embebe las hojas de estilo QSS (temas Dark / NightRed) en el ejecutable.
+    qt5_add_resources(PLANETCAP_UI_RESOURCES src/ui/resources.qrc)
+
     add_executable(planetcap
         src/ui/main.cpp
         src/ui/preview_widget.cpp
@@ -40,6 +43,8 @@ if(PLANETCAP_UI_FOUND)
         src/ui/histogram_widget.cpp
         src/ui/control_panel.cpp
         src/ui/main_window.cpp
+        src/ui/theme_manager.cpp
+        ${PLANETCAP_UI_RESOURCES}
     )
     target_include_directories(planetcap PRIVATE src/ui)
     target_compile_options(planetcap PRIVATE -Wall -Wextra -Wpedantic)

@@ -1,0 +1,80 @@
+/* Tema oscuro por defecto de PlanetCap.
+   Colores base: fondo #121212, paneles #1E1E1E, texto #E0E0E0. */
+
+QMainWindow,
+QWidget {
+    background-color: #121212;
+    color: #e0e0e0;
+}
+
+QToolBar {
+    background-color: #1e1e1e;
+    border: none;
+    spacing: 6px;
+    padding: 4px;
+}
+
+QGroupBox {
+    background-color: #1e1e1e;
+    border: 1px solid #333333;
+    border-radius: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 8px;
+    padding: 0 4px;
+    color: #e08080;
+}
+
+QPushButton {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #3a1d22;
+    border-radius: 4px;
+    padding: 6px 10px;
+}
+
+QPushButton:hover {
+    background-color: #2a2a2a;
+}
+
+QPushButton:pressed {
+    background-color: #b00020;
+}
+
+QPushButton:checked {
+    background-color: #b00020;
+    border: 1px solid #d02040;
+    color: #ffffff;
+}
+
+QPushButton#recButton {
+    background-color: #b00020;
+    border: 1px solid #d02040;
+    color: #ffffff;
+    font-weight: bold;
+}
+
+QPushButton#recButton:hover {
+    background-color: #c81030;
+}
+
+QSpinBox {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    border: 1px solid #3a1d22;
+    border-radius: 3px;
+    padding: 2px 4px;
+}
+
+QLabel {
+    background-color: transparent;
+    color: #c8c8d0;
+}
+
+QSplitter::handle {
+    background-color: #1e1e1e;
+}

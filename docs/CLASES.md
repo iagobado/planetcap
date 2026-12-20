@@ -93,16 +93,18 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ## Módulo `ui` (`src/ui/`) — Fase 2 (Bloques 2.0/2.1)
 
-### `apply_dark_theme` (función inline)
-- **Ruta:** `src/ui/theme.hpp`
-- **Propósito:** tema oscuro/noche con acentos rojos (palette + stylesheet Fusion) sobre `QApplication`.
-- **Precondición:** tras crear `QApplication`, antes de los widgets. Hilo GUI.
+### `Theme` (enum) + `ThemeManager`
+- **Ruta:** `src/ui/theme_manager.hpp/.cpp` (hojas QSS en `src/ui/themes/`, embebidas vía `src/ui/resources.qrc`)
+- **Propósito:** gestionar la apariencia de la UI. `Theme` = `{ Dark, NightRed }`; `ThemeManager` aplica estilo `Fusion` + `QPalette` + hoja QSS (`:/themes/dark.qss` / `:/themes/night_red.qss`) sobre `QApplication`.
+- **API:** `ThemeManager(QApplication&)`, `apply(Theme)`, `toggle()`, `current()`, `resourcePath(Theme)`, `setOnThemeChanged(std::function<void(Theme)>)`.
+- **Colores:** Dark → fondo `#121212`, paneles `#1E1E1E`, texto `#E0E0E0`; NightRed → fondo `#050000`, paneles `#140000`, texto/bordes `#C03030`/`#661111` (sin blancos/azules/verdes brillantes).
+- **Notas:** notifica el cambio por callback (`std::function`, sin `Q_OBJECT`/moc). Tras crear `QApplication`; hilo GUI. No es *allocation-free* (cambio de tema es operación de UI, fuera del hot path).
 
 ### `PreviewWidget`
 - **Ruta:** `src/ui/preview_widget.hpp/.cpp`
 - **Propósito:** `QOpenGLWidget` que muestra el último frame Mono8 como textura `GL_RED`/`GL_R8` (GLSL 3.30).
-- **API:** `uploadFrame(w, h, span)`, `clearFrame()`; sobreescribe `initializeGL()`/`paintGL()`.
-- **Notas:** triángulo a pantalla completa con `gl_VertexID` (sin VBO); reutiliza la textura con `glTexSubImage2D` si no cambian las dimensiones. Hilo GUI. **MVP: solo Mono8.**
+- **API:** `uploadFrame(w, h, span)`, `clearFrame()`, `setTheme(Theme)`; sobreescribe `initializeGL()`/`paintGL()`.
+- **Notas:** triángulo a pantalla completa con `gl_VertexID` (sin VBO); reutiliza la textura con `glTexSubImage2D` si no cambian las dimensiones. El shader aplica un multiplicador `u_tint` (uniform `vec3`): en NightRed tiñe el frame de rojo (~`#C03030`) para no deslumbrar; el fondo se ajusta con `glClearColor`. Hilo GUI. **MVP: solo Mono8.**
 
 ### `PreviewController`
 - **Ruta:** `src/ui/preview_controller.hpp/.cpp`
@@ -113,7 +115,7 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 ### `HistogramWidget`
 - **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
 - **Propósito:** dibuja el histograma de 256 bins en `paintEvent()`.
-- **API:** `setHistogram(const std::array<uint32_t,256>&)`. Hilo GUI.
+- **API:** `setHistogram(const std::array<uint32_t,256>&)`, `setTheme(Theme)` (adapta fondo/barras: NightRed usa fondo `#050000` y barras `#C03030`). Hilo GUI.
 
 ### `ControlPanel`
 - **Ruta:** `src/ui/control_panel.hpp/.cpp`
@@ -123,13 +125,14 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `MainWindow`
 - **Ruta:** `src/ui/main_window.hpp/.cpp`
-- **Propósito:** ventana principal: preview OpenGL central + panel de control + panel de estado (FPS, uso del ring, dropped/errores, histograma).
-- **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer` y `CaptureEngine`.
+- **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + panel de estado (FPS, uso del ring, dropped/errores, histograma).
+- **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`.
+- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget` y `PreviewWidget`.
 - **Rec/Stop:** `stop() → abrir/cerrar SER → set_writer() → start()` (contrato de `CaptureEngine`).
 - **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI.
 
 ### `main` (`src/ui/main.cpp`)
-- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, aplica tema, monta cámara/ring/writers/preview/engine, muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
+- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, instancia `ThemeManager` y aplica el tema inicial (`Dark` por defecto; `--theme nightred` para arrancar en rojo nocturno), monta cámara/ring/writers/preview/engine, muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
 
 ## Tests por módulo (`tests/`)
 - `test_ring_buffer.cpp` → `RingBufferTest` (`FrameRingBuffer`: orden, drop, `capacity()`).
@@ -140,3 +143,4 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - `test_histogram.cpp` → `HistogramTest` (`compute_histogram_mono8`).
 - `test_capture_engine.cpp` → `CaptureEngineTest` (`CaptureEngine`, incl. swap de writer y preview).
 - `ui_smoke` (ctest) → `planetcap --smoke` headless (`QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1`).
+- `ui_smoke_nightred` (ctest) → `planetcap --smoke --theme nightred` (valida la carga del QSS rojo embebido en recursos).

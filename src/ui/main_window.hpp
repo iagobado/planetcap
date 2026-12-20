@@ -2,6 +2,7 @@
 
 #include "control_panel.hpp"
 #include "preview_controller.hpp"
+#include "theme_manager.hpp"
 
 #include "planetcap/camera/icamera.hpp"
 #include "planetcap/core/capture_engine.hpp"
@@ -12,6 +13,7 @@
 #include <QString>
 
 class QLabel;
+class QPushButton;
 
 namespace planetcap::ui {
 
@@ -35,6 +37,7 @@ public:
                core::NullWriter& null_writer,
                core::PreviewBuffer& preview,
                core::CaptureEngine& engine,
+               ThemeManager& theme,
                QWidget* parent = nullptr);
 
 private:
@@ -42,6 +45,7 @@ private:
     void stopRecording();
     void takeSnapshot();
     void onStats(const PreviewController::Stats& stats);
+    void updateTheme(Theme theme);
 
     camera::ICamera& camera_;
     core::FrameRingBuffer& ring_;
@@ -49,10 +53,12 @@ private:
     core::NullWriter& null_writer_;
     core::PreviewBuffer& preview_;
     core::CaptureEngine& engine_;
+    ThemeManager& theme_;
 
     PreviewWidget* preview_widget_{nullptr};
     HistogramWidget* histogram_widget_{nullptr};
     ControlPanel* control_panel_{nullptr};
+    QPushButton* theme_button_{nullptr};
     QLabel* fps_label_{nullptr};
     QLabel* ring_label_{nullptr};
     QLabel* drop_label_{nullptr};

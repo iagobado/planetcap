@@ -23,9 +23,10 @@ constexpr const char* kFragmentShader = R"(#version 330 core
 in vec2 v_uv;
 out vec4 fragColor;
 uniform sampler2D u_tex;
+uniform vec3 u_tint;
 void main() {
     float v = texture(u_tex, v_uv).r;
-    fragColor = vec4(v, v, v, 1.0);
+    fragColor = vec4(v * u_tint, 1.0);
 }
 )";
 
@@ -73,6 +74,27 @@ void PreviewWidget::clearFrame() {
     update();
 }
 
+void PreviewWidget::setTheme(Theme theme) {
+    if (theme == Theme::NightRed) {
+        // Fondo casi negro con matiz rojo y tinte rojo sobre el frame
+        // (un píxel blanco se renderiza como ~#C03030, sin deslumbrar).
+        clear_r_ = 0.02F;
+        clear_g_ = 0.0F;
+        clear_b_ = 0.0F;
+        tint_r_ = 0.75F;
+        tint_g_ = 0.19F;
+        tint_b_ = 0.19F;
+    } else {
+        clear_r_ = 0.02F;
+        clear_g_ = 0.02F;
+        clear_b_ = 0.03F;
+        tint_r_ = 1.0F;
+        tint_g_ = 1.0F;
+        tint_b_ = 1.0F;
+    }
+    update();
+}
+
 void PreviewWidget::initializeGL() {
     if (!initializeOpenGLFunctions()) {
         gl_ready_ = false;
@@ -103,7 +125,7 @@ void PreviewWidget::paintGL() {
     const int fb_w = std::max(1, static_cast<int>(std::lround(width() * devicePixelRatioF())));
     const int fb_h = std::max(1, static_cast<int>(std::lround(height() * devicePixelRatioF())));
     glViewport(0, 0, fb_w, fb_h);
-    glClearColor(0.02F, 0.02F, 0.03F, 1.0F);
+    glClearColor(clear_r_, clear_g_, clear_b_, 1.0F);
     glClear(GL_COLOR_BUFFER_BIT);
 
     if (!has_frame_ || frame_width_ == 0 || frame_height_ == 0) {
@@ -142,6 +164,7 @@ void PreviewWidget::paintGL() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture_);
     program_->setUniformValue("u_tex", 0);
+    program_->setUniformValue("u_tint", tint_r_, tint_g_, tint_b_);
     glBindVertexArray(vao_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);

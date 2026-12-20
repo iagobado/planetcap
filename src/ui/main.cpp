@@ -1,5 +1,5 @@
 #include "main_window.hpp"
-#include "theme.hpp"
+#include "theme_manager.hpp"
 
 #include "planetcap/camera/mock_camera.hpp"
 #include "planetcap/core/capture_engine.hpp"
@@ -25,14 +25,22 @@ int main(int argc, char** argv) {
     QSurfaceFormat::setDefaultFormat(format);
 
     QApplication app(argc, argv);
-    planetcap::ui::apply_dark_theme(app);
 
     bool smoke = false;
+    planetcap::ui::Theme initial_theme = planetcap::ui::Theme::Dark;
     for (int i = 1; i < argc; ++i) {
-        if (QString::fromLocal8Bit(argv[i]) == QStringLiteral("--smoke")) {
+        const QString arg = QString::fromLocal8Bit(argv[i]);
+        if (arg == QStringLiteral("--smoke")) {
             smoke = true;
+        } else if (arg == QStringLiteral("--theme") && i + 1 < argc) {
+            if (QString::fromLocal8Bit(argv[++i]) == QStringLiteral("nightred")) {
+                initial_theme = planetcap::ui::Theme::NightRed;
+            }
         }
     }
+
+    planetcap::ui::ThemeManager theme_manager(app);
+    theme_manager.apply(initial_theme);
 
     planetcap::camera::MockCamera camera(640, 480);
     camera.open();
@@ -47,7 +55,8 @@ int main(int argc, char** argv) {
     planetcap::core::PreviewBuffer preview(frame_bytes);
     planetcap::core::CaptureEngine engine(camera, ring, null_writer, 100, 200, &preview);
 
-    planetcap::ui::MainWindow window(camera, ring, ser_writer, null_writer, preview, engine);
+    planetcap::ui::MainWindow window(camera, ring, ser_writer, null_writer, preview, engine,
+                                     theme_manager);
     window.show();
 
     if (!engine.start()) {

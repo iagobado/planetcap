@@ -26,4 +26,9 @@ if(TARGET planetcap)
     add_test(NAME ui_smoke COMMAND planetcap --smoke)
     set_tests_properties(ui_smoke PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
+
+    # Smoke del tema rojo nocturno: valida que el QSS embebido en recursos carga.
+    add_test(NAME ui_smoke_nightred COMMAND planetcap --smoke --theme nightred)
+    set_tests_properties(ui_smoke_nightred PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1")
 endif()

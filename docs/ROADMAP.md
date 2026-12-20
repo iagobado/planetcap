@@ -35,12 +35,12 @@ Objetivo: Visualizar el stream de la `MockCamera` sin ahogar la CPU (Qt 5.15.8 n
 - [x] Tests unitarios: `tests/test_sequence.cpp` (mapeo de formatos, validación, rutas, vídeo único, multi-vídeo con pausa, límite por duración, aborto con SER válido, fallo por ROI > ring).
 
 ### Bloque 2.1: UI Qt (Completado)
-- [x] Ventana principal con tema oscuro / modo noche (rojo) (`src/ui/theme.hpp`, `src/ui/main_window.*`).
+- [x] Ventana principal con **conmutador de tema** (`src/ui/theme_manager.*`, `src/ui/main_window.*`): dos hojas QSS embebidas como recursos (`src/ui/themes/dark.qss`, `src/ui/themes/night_red.qss`, `src/ui/resources.qrc`) aplicadas por `ThemeManager` (`enum class Theme { Dark, NightRed }`, `apply`/`toggle`/callback `setOnThemeChanged`). Botón "Rojo nocturno" en la barra superior; histograma y preview (uniform `u_tint` rojo en el shader) adaptan sus colores al tema.
 - [x] Zona central de *Preview* acelerada por GPU (OpenGL 3.3 Core, textura `GL_RED`/`GL_R8`; `src/ui/preview_widget.*`).
 - [x] Panel de control: Ganancia, Exposición, ROI (informativo, fijo en caliente), Rec/Stop (swap `NullWriter`↔`SerWriter` con el motor parado) y Snapshot PNG (`src/ui/control_panel.*`).
 - [x] Panel de estado: Histograma en tiempo real, FPS (captura vs. render), % de uso del `FrameRingBuffer` (`src/ui/histogram_widget.*`, `src/ui/preview_controller.*`). Se añadió `FrameRingBuffer::capacity()` para el % de ocupación.
 - [x] Controlador de preview (`src/ui/preview_controller.*`): único lector del `PreviewBuffer` (~30 Hz), cálculo de histograma/FPS y snapshot PNG; `planetcap_core` sigue sin depender de Qt/OpenGL.
-- [x] Test: smoke headless `ui_smoke` (`QT_QPA_PLATFORM=offscreen planetcap --smoke`). Suite: 21/21 en verde.
+- [x] Tests: smokes headless `ui_smoke` (`planetcap --smoke`) y `ui_smoke_nightred` (`planetcap --smoke --theme nightred`), ambos con `QT_QPA_PLATFORM=offscreen`. Suite: 31/31 en verde.
 - Limitación MVP: preview solo Mono8; cambio de ROI en caliente no soportado.
 
 ## Fase 3: Hardware Real (Cámaras Nativas e INDI)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "theme_manager.hpp"
+
 #include <QOpenGLFunctions_3_3_Core>
 #include <QOpenGLShaderProgram>
 #include <QOpenGLWidget>
@@ -37,6 +39,11 @@ public:
     // Descarta el frame actual (se mostrará el fondo).
     void clearFrame();
 
+    // Adapta el color de fondo y el tinte del frame al tema activo.
+    // En NightRed aplica un multiplicador rojo al shader para que un planeta
+    // brillante no deslumbre durante la observación nocturna.
+    void setTheme(Theme theme);
+
 protected:
     void initializeGL() override;
     void paintGL() override;
@@ -54,6 +61,14 @@ private:
     bool has_frame_{false};
     bool texture_dirty_{false};
     std::vector<uint8_t> pixels_;
+
+    // Color de fondo (glClearColor) y multiplicador de color del frame (u_tint).
+    float clear_r_{0.02F};
+    float clear_g_{0.02F};
+    float clear_b_{0.03F};
+    float tint_r_{1.0F};
+    float tint_g_{1.0F};
+    float tint_b_{1.0F};
 };
 
 } // namespace planetcap::ui
