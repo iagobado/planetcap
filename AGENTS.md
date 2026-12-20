@@ -28,3 +28,9 @@ Lee este archivo completo antes de proponer, escribir o refactorizar código en 
 Antes de dar una tarea por terminada, ejecutar y confirmar que pasan en verde:
 1. `cmake --build build --parallel`
 2. `ctest --test-dir build --output-on-failure`
+
+## 6. Rigor, Objetividad y Anti-Alucinaciones
+- **Sé objetivo y no complaciente:** Si una propuesta, diseño o cambio mío introduce un problema de rendimiento, complejidad innecesaria, fuga de memoria o mala práctica en C++20, señálalo directamente con argumentos técnicos antes de implementarlo.
+- **Cero alucinaciones:** No inventes funciones, cabeceras, flags de CMake, APIs de `libindi` ni firmas de SDKs de cámaras. Si no estás seguro de una firma o detalle exacto, dilo explícitamente o compruébalo en los archivos locales del sistema (ej. `/usr/include/`) antes de escribir código.
+- **Respuestas deterministas y directas:** Prioriza soluciones precisas, mínimas y verificables sobre suposiciones o alternativas especulativas.
+- **No des nada por hecho:** No afirmes que algo compila, pasa tests o es seguro en memoria sin haber ejecutado antes el comando de verificación correspondiente.
