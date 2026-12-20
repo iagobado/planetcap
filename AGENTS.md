@@ -45,3 +45,13 @@ Antes de dar una tarea por terminada, ejecutar y confirmar que pasan en verde:
   3. Permitir que el hilo consumidor vacíe los frames pendientes del `FrameRingBuffer` y cierre el `SerWriter` (para no corromper la cabecera SER).
 - **Verificación de carreras de datos:** Al diseñar o modificar código multihilo, proponer y validar tests bajo estrés (múltiples iteraciones productor/consumidor) comprobando `dropped_frames_` y que no hay corrupción de memoria.
 - **Prohibido adivinar en librerías externas:** Antes de incluir cabeceras de `libindi`, Qt5 o SDKs de cámaras, comprobar que existen y cómo se llaman sus métodos en `/usr/include/` (por ejemplo, `ls /usr/include/libindi/`).
+
+## 8. Flujo de Git y Documentación
+
+- **Commit y push tras fase validada:** Al terminar una fase (o bloque), validarla con el flujo de verificación (sección 5) y recibir el **OK explícito del usuario**, subir los cambios a la **rama actual**:
+  1. `git add -A`
+  2. `git commit -m "..."` siguiendo *Conventional Commits* (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `refactor:`, `chore:`), como ya usa el historial del repo.
+  3. `git push` a la rama actual (`git push origin "$(git branch --show-current)"`).
+- **No commitear ni pushear a medias** ni sin el OK del usuario. Si el `git push` pide credenciales, avisar al usuario en lugar de forzar.
+- **Resumen de clases:** mantener `docs/CLASES.md` actualizado con cada clase, interfaz o función pública nueva (ruta, propósito, API clave y si es *thread-safe* / *allocation-free*), agrupado por módulo (`core`, `camera`, `ui`). Consultarlo antes de diseñar o refactorizar.
+

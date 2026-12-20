@@ -6,3 +6,6 @@ Antes de proponer un plan, responder sobre la arquitectura o editar cualquier ar
 3. Si existe cualquier otro archivo `.md` relevante dentro de `docs/`, consúltalo antes de diseñar o refactorizar.
 4. No inventes firmas de APIs, flags de CMake ni cabeceras: si tienes dudas sobre una librería del sistema (`libindi`, Qt5, GTest, SDKs), verifica primero en `/usr/include/` o con los archivos del propio repositorio.
 5. Antes de dar cualquier tarea por completada, ejecuta `cmake --build build --parallel` y `ctest --test-dir build --output-on-failure` y comprueba que pasan en verde.
+
+6. Al terminar una fase validada y con el OK explícito del usuario: haz `git add -A`, `git commit` (Conventional Commits) y `git push` a la rama actual, y actualiza `docs/CLASES.md` con las clases nuevas (ver `AGENTS.md`, sección 8).
+
