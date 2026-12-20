@@ -17,6 +17,9 @@ add_library(planetcap_core
 target_include_directories(planetcap_core PUBLIC include)
 target_compile_options(planetcap_core PRIVATE -Wall -Wextra -Wpedantic)
 
+find_package(Threads REQUIRED)
+target_link_libraries(planetcap_core PUBLIC Threads::Threads)
+
 # Ejecutable principal
 add_executable(planetcap src/main.cpp)
 target_link_libraries(planetcap PRIVATE planetcap_core)

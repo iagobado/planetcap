@@ -110,6 +110,11 @@ public:
     [[nodiscard]] bool is_open() const noexcept { return is_open_; }
     [[nodiscard]] uint32_t frame_count() const noexcept { return frame_count_; }
 
+    // Reserva capacidad para al menos `frame_count` timestamps.
+    // Llamar desde el hilo que posee el writer, antes de write_frame concurrente.
+    // No es thread-safe con write_frame ni close.
+    void reserve_frames(uint32_t frame_count) { timestamps_.reserve(frame_count); }
+
 private:
     static constexpr std::size_t kHeaderSize = 178;
 

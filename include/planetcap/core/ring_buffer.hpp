@@ -78,6 +78,9 @@ public:
         return dropped_frames_.load(std::memory_order_relaxed);
     }
 
+    // Tamaño máximo de payload por slot. Fijo tras la construcción.
+    [[nodiscard]] std::size_t max_frame_bytes() const noexcept { return max_frame_bytes_; }
+
 private:
     uint8_t* slot_ptr(std::size_t index) noexcept {
         return storage_.data() + (index * max_frame_bytes_);

@@ -13,7 +13,7 @@ Objetivo: Garantizar capturas a 100-300+ FPS sin fugas de memoria ni *allocation
 - [x] `FrameRingBuffer` SPSC *lock-free* pre-asignado en RAM (`include/planetcap/core/ring_buffer.hpp`).
 - [x] Interfaz abstracta `ICamera` y `MockCamera` virtual (`include/planetcap/camera/`).
 - [x] Escritor de vídeo **SER v3** (`include/planetcap/core/ser_writer.hpp`).
-- [ ] **Motor de captura multihilo (`CaptureEngine`):** Hilo productor (`ICamera` → `FrameRingBuffer`) + hilo consumidor (`FrameRingBuffer` → `SerWriter`).
+- [x] **Motor de captura multihilo (`CaptureEngine`):** Hilo productor (`ICamera` → `FrameRingBuffer`) + hilo consumidor (`FrameRingBuffer` → `SerWriter`).
 - [ ] **Benchmark local:** Medir FPS sostenidos, uso de RAM y *dropped frames* en Debian 12 (i5-7200U / 32 GB RAM).
 
 ## Fase 2: Interfaz Gráfica Mínima Viable (UI)
