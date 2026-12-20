@@ -11,3 +11,8 @@ target_link_libraries(planetcap_tests PRIVATE planetcap_core GTest::gtest_main)
 
 include(GoogleTest)
 gtest_discover_tests(planetcap_tests)
+
+add_test(NAME capture_bench_smoke
+    COMMAND planetcap_bench --seconds 0.2 --width 32 --height 32 --ring-frames 8 --target-fps 200
+            --output bench_smoke.ser)
+set_tests_properties(capture_bench_smoke PROPERTIES PASS_REGULAR_EXPRESSION "FPS captura: [0-9]")

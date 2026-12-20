@@ -24,6 +24,11 @@ target_link_libraries(planetcap_core PUBLIC Threads::Threads)
 add_executable(planetcap src/main.cpp)
 target_link_libraries(planetcap PRIVATE planetcap_core)
 
+# Benchmark local del pipeline de captura (no forma parte de planetcap_core)
+add_executable(planetcap_bench src/bench/capture_bench.cpp)
+target_link_libraries(planetcap_bench PRIVATE planetcap_core)
+target_compile_options(planetcap_bench PRIVATE -Wall -Wextra -Wpedantic)
+
 # Tests unitarios
 enable_testing()
 add_subdirectory(tests)

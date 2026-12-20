@@ -8,13 +8,13 @@ Aplicación de captura planetaria de alto rendimiento en **C++20** para Linux (D
 - [x] Configuración de `CMake` + `Ninja` + `GoogleTest`.
 - [x] Pipeline de **GitHub Actions** (compilación + `cppcheck` + tests unitarios).
 
-## Fase 1: Motor Core y Memoria (En curso)
+## Fase 1: Motor Core y Memoria (Completada)
 Objetivo: Garantizar capturas a 100-300+ FPS sin fugas de memoria ni *allocations* en tiempo real, probando todo sin necesidad de hardware físico.
 - [x] `FrameRingBuffer` SPSC *lock-free* pre-asignado en RAM (`include/planetcap/core/ring_buffer.hpp`).
 - [x] Interfaz abstracta `ICamera` y `MockCamera` virtual (`include/planetcap/camera/`).
 - [x] Escritor de vídeo **SER v3** (`include/planetcap/core/ser_writer.hpp`).
 - [x] **Motor de captura multihilo (`CaptureEngine`):** Hilo productor (`ICamera` → `FrameRingBuffer`) + hilo consumidor (`FrameRingBuffer` → `SerWriter`).
-- [ ] **Benchmark local:** Medir FPS sostenidos, uso de RAM y *dropped frames* en Debian 12 (i5-7200U / 32 GB RAM).
+- [x] **Benchmark local (`planetcap_bench`):** Medidos FPS sostenidos, uso de RAM y *dropped frames* en Debian 12 (i5-7200U / 32 GB RAM). Resultados (640x480 Mono8, 300 FPS objetivo, 10 s): 299.89 FPS captura/escritura, 0 frames dropeados, pico del ring 3/128, RSS/HWM ~43 MiB. `MockCamera` 320x240 sin ritmo: ~5028 FPS, 0 dropeados.
 
 ## Fase 2: Interfaz Gráfica Mínima Viable (UI)
 Objetivo: Visualizar el stream de la `MockCamera` sin ahogar la CPU (Qt 5.15.8 nativo de Debian 12 o Dear ImGui + OpenGL).
