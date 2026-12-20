@@ -7,24 +7,32 @@
 #include <functional>
 
 class QPushButton;
+class QSlider;
 class QSpinBox;
 
 namespace planetcap::ui {
 
-// Panel de control de cámara para el MVP: ganancia, exposición, ROI/formato de
-// solo lectura y botones Rec/Stop y Snapshot.
+// Panel de control de cámara para el MVP: ganancia y exposición con slider +
+// campo numérico sincronizados, ROI/formato de solo lectura y botones
+// Rec/Stop y Snapshot.
 //
 // Ganancia y exposición se aplican en vivo sobre ICamera; con la MockCamera no
-// compiten con grab_frame (no los lee en el hot path). El ROI NO se cambia en
-// caliente (requeriría redimensionar el FrameRingBuffer y el PreviewBuffer), por
-// eso se muestra como etiqueta informativa.
+// compiten con grab_frame (no los lee en el hot path). La exposición usa un
+// slider logarítmico (1 µs .. 1 s) por su gran rango dinámico; la ganancia es
+// lineal (-1000 .. 1000). El ROI NO se cambia en caliente (requeriría
+// redimensionar el FrameRingBuffer y el PreviewBuffer), por eso se muestra como
+// etiqueta informativa.
+//
+// Accesibilidad: nombres/descripciones accesibles y tooltips en los controles
+// clave, orden de tabulación lógico y mnemónicos (&Ganancia, &Exposición,
+// &Snapshot PNG).
 //
 // Thread-safety: solo hilo GUI.
 class ControlPanel final : public QWidget {
 public:
     explicit ControlPanel(camera::ICamera& camera, QWidget* parent = nullptr);
 
-    // Actualiza el texto del botón Rec/Stop según el estado de grabación.
+    // Actualiza el texto y el nombre accesible del botón Rec/Stop.
     void setRecording(bool recording);
 
     void setOnRecord(std::function<void()> cb) { on_record_ = std::move(cb); }
@@ -32,8 +40,15 @@ public:
     void setOnSnapshot(std::function<void()> cb) { on_snapshot_ = std::move(cb); }
 
 private:
+    // Mapeo logarítmico entre la posición del slider (0..600) y la exposición
+    // en microsegundos (1..1_000_000). Funciones puras, sin allocation.
+    [[nodiscard]] static int sliderToExposureUs(int slider_pos);
+    [[nodiscard]] static int exposureUsToSlider(int exposure_us);
+
     camera::ICamera& camera_;
+    QSlider* gain_slider_{nullptr};
     QSpinBox* gain_spin_{nullptr};
+    QSlider* exposure_slider_{nullptr};
     QSpinBox* exposure_spin_{nullptr};
     QPushButton* rec_button_{nullptr};
     bool recording_{false};

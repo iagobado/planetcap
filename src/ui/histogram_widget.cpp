@@ -10,6 +10,9 @@ namespace planetcap::ui {
 
 HistogramWidget::HistogramWidget(QWidget* parent) : QWidget(parent) {
     setMinimumHeight(120);
+    // Altura acotada para aprovechar el espacio vertical del panel derecho y
+    // dejar sitio a las futuras pestañas (Grab | Foco | ADC | Guía).
+    setMaximumHeight(170);
 }
 
 void HistogramWidget::setHistogram(const std::array<uint32_t, 256>& bins) {

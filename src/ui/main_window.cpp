@@ -5,8 +5,10 @@
 
 #include <QDateTime>
 #include <QDir>
+#include <QKeySequence>
 #include <QLabel>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSplitter>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -68,7 +70,10 @@ MainWindow::MainWindow(camera::ICamera& camera,
     toolbar->setMovable(false);
     theme_button_ = new QPushButton(QStringLiteral("Rojo nocturno"), toolbar);
     theme_button_->setCheckable(true);
-    theme_button_->setToolTip(QStringLiteral("Alternar tema oscuro / rojo nocturno"));
+    theme_button_->setAccessibleName(QStringLiteral("Conmutador de tema"));
+    theme_button_->setAccessibleDescription(
+        QStringLiteral("Alterna entre el tema oscuro y el rojo nocturno"));
+    theme_button_->setToolTip(QStringLiteral("Alternar tema oscuro / rojo nocturno (tecla T)"));
     toolbar->addWidget(theme_button_);
     connect(theme_button_, &QPushButton::clicked, this, [this] { theme_.toggle(); });
 
@@ -82,6 +87,16 @@ MainWindow::MainWindow(camera::ICamera& camera,
     control_panel_->setOnRecord([this] { startRecording(); });
     control_panel_->setOnStop([this] { stopRecording(); });
     control_panel_->setOnSnapshot([this] { takeSnapshot(); });
+
+    // Atajos de teclado: Espacio/R -> Rec/Stop, S -> Snapshot, T -> tema.
+    auto* rec_space_shortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
+    connect(rec_space_shortcut, &QShortcut::activated, this, [this] { toggleRecording(); });
+    auto* rec_r_shortcut = new QShortcut(QKeySequence(Qt::Key_R), this);
+    connect(rec_r_shortcut, &QShortcut::activated, this, [this] { toggleRecording(); });
+    auto* snapshot_shortcut = new QShortcut(QKeySequence(Qt::Key_S), this);
+    connect(snapshot_shortcut, &QShortcut::activated, this, [this] { takeSnapshot(); });
+    auto* theme_shortcut = new QShortcut(QKeySequence(Qt::Key_T), this);
+    connect(theme_shortcut, &QShortcut::activated, this, [this] { theme_.toggle(); });
 
     controller_->start();
 }
@@ -132,6 +147,14 @@ void MainWindow::stopRecording() {
     recording_ = false;
     control_panel_->setRecording(false);
     rec_label_->setText(QStringLiteral("Guardado: %1").arg(recording_path_));
+}
+
+void MainWindow::toggleRecording() {
+    if (recording_) {
+        stopRecording();
+    } else {
+        startRecording();
+    }
 }
 
 void MainWindow::takeSnapshot() {

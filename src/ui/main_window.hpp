@@ -43,6 +43,8 @@ public:
 private:
     void startRecording();
     void stopRecording();
+    // Alterna grabación (usado por los atajos de teclado R y Espacio).
+    void toggleRecording();
     void takeSnapshot();
     void onStats(const PreviewController::Stats& stats);
     void updateTheme(Theme theme);

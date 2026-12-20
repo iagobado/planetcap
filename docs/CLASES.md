@@ -116,11 +116,14 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
 - **Propósito:** dibuja el histograma de 256 bins en `paintEvent()`.
 - **API:** `setHistogram(const std::array<uint32_t,256>&)`, `setTheme(Theme)` (adapta fondo/barras: NightRed usa fondo `#050000` y barras `#C03030`). Hilo GUI.
+- **Layout:** altura acotada a `120–170 px` (`setMinimumHeight(120)` / `setMaximumHeight(170)`) para reservar espacio vertical a futuras pestañas.
 
 ### `ControlPanel`
 - **Ruta:** `src/ui/control_panel.hpp/.cpp`
-- **Propósito:** panel de control de cámara: ganancia y exposición en vivo sobre `ICamera`, ROI/formato informativos, botones Rec/Stop y Snapshot.
+- **Propósito:** panel de control de cámara: ganancia y exposición en vivo sobre `ICamera` mediante **slider + `QSpinBox` sincronizados**, ROI/formato informativos, botones Rec/Stop y Snapshot.
 - **API:** `setRecording(bool)`, `setOnRecord/Stop/Snapshot(std::function<void()>)`. Hilo GUI.
+- **Controles:** ganancia con slider lineal `-1000..1000`; exposición con slider **logarítmico** `0..600` mapeado a `1..1_000_000 µs` (`sliderToExposureUs`/`exposureUsToSlider`). La sincronización slider ⇄ spinbox usa `QSignalBlocker` para evitar bucles de feedback y llamadas duplicadas a `ICamera`.
+- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` en controles clave, `setTabOrder` lógico (slider ganancia → spinbox ganancia → slider exposición → spinbox exposición → Rec → Snapshot) y mnemónicos (`&Ganancia`, `&Exposición`, `&Snapshot PNG`).
 - **MVP:** el ROI no se cambia en caliente (exigiría redimensionar ring y preview).
 
 ### `MainWindow`
@@ -128,6 +131,7 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + panel de estado (FPS, uso del ring, dropped/errores, histograma).
 - **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`.
 - **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget` y `PreviewWidget`.
+- **Atajos:** `QShortcut` de ventana — **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`. El botón de tema expone `setAccessibleName`/`setAccessibleDescription`.
 - **Rec/Stop:** `stop() → abrir/cerrar SER → set_writer() → start()` (contrato de `CaptureEngine`).
 - **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI.
 

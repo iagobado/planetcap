@@ -40,6 +40,7 @@ Objetivo: Visualizar el stream de la `MockCamera` sin ahogar la CPU (Qt 5.15.8 n
 - [x] Panel de control: Ganancia, Exposición, ROI (informativo, fijo en caliente), Rec/Stop (swap `NullWriter`↔`SerWriter` con el motor parado) y Snapshot PNG (`src/ui/control_panel.*`).
 - [x] Panel de estado: Histograma en tiempo real, FPS (captura vs. render), % de uso del `FrameRingBuffer` (`src/ui/histogram_widget.*`, `src/ui/preview_controller.*`). Se añadió `FrameRingBuffer::capacity()` para el % de ocupación.
 - [x] Controlador de preview (`src/ui/preview_controller.*`): único lector del `PreviewBuffer` (~30 Hz), cálculo de histograma/FPS y snapshot PNG; `planetcap_core` sigue sin depender de Qt/OpenGL.
+- [x] Pulido visual y accesibilidad: sliders sincronizados con `QSpinBox` (ganancia lineal `-1000..1000`; exposición logarítmica `1..1_000_000 µs`) con `QSignalBlocker`; estilos `QSlider` + `:focus`/`:hover` en `dark.qss`/`night_red.qss`; histograma acotado a `120–170 px`; atajos de teclado (`Espacio`/`R` Rec/Stop, `S` Snapshot, `T` tema), mnemonics y `setAccessibleName`/`setAccessibleDescription`/`setTabOrder`.
 - [x] Tests: smokes headless `ui_smoke` (`planetcap --smoke`) y `ui_smoke_nightred` (`planetcap --smoke --theme nightred`), ambos con `QT_QPA_PLATFORM=offscreen`. Suite: 31/31 en verde.
 - Limitación MVP: preview solo Mono8; cambio de ROI en caliente no soportado.
 

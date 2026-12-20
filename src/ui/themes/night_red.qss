@@ -79,3 +79,64 @@ QLabel {
 QSplitter::handle {
     background-color: #140000;
 }
+
+QPushButton:focus {
+    border: 2px solid #e05050;
+}
+
+QSpinBox:hover {
+    border: 1px solid #8a2020;
+}
+
+QSpinBox:focus {
+    border: 2px solid #e05050;
+}
+
+QSlider {
+    min-height: 22px;
+    margin: 4px 2px;
+    background: transparent;
+}
+
+QSlider::groove:horizontal {
+    height: 6px;
+    margin: 0 8px;
+    border-radius: 3px;
+    background-color: #4a1414;
+}
+
+QSlider::sub-page:horizontal {
+    height: 6px;
+    margin: 0 8px;
+    border-radius: 3px;
+    background-color: #7a1616;
+}
+
+QSlider::add-page:horizontal {
+    height: 6px;
+    margin: 0 8px;
+    border-radius: 3px;
+    background-color: #4a1414;
+}
+
+QSlider::handle:horizontal {
+    width: 16px;
+    margin: -6px 0;
+    border-radius: 8px;
+    background-color: #d84040;
+    border: 2px solid #661111;
+}
+
+QSlider::handle:horizontal:hover {
+    background-color: #ef5050;
+    border: 2px solid #c03030;
+}
+
+QSlider::handle:horizontal:pressed {
+    background-color: #661111;
+    border: 2px solid #c03030;
+}
+
+QSlider::handle:horizontal:focus {
+    border: 2px solid #f06060;
+}
