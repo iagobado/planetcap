@@ -18,10 +18,24 @@ Objetivo: Garantizar capturas a 100-300+ FPS sin fugas de memoria ni *allocation
 
 ## Fase 2: Interfaz Gráfica Mínima Viable (UI)
 Objetivo: Visualizar el stream de la `MockCamera` sin ahogar la CPU (Qt 5.15.8 nativo de Debian 12 o Dear ImGui + OpenGL).
-- [ ] Ventana principal con tema oscuro / modo noche (rojo).
-- [ ] Zona central de *Preview* acelerada por GPU (OpenGL).
-- [ ] Panel de control: Ganancia, Exposición, ROI, Rec/Stop/Snapshot.
-- [ ] Panel de estado: Histograma en tiempo real, FPS (captura vs. render), % de uso del `FrameRingBuffer`.
+
+### Bloque 2.0: Core de preview (Completado)
+- [x] `IFrameWriter` (`include/planetcap/core/frame_writer.hpp`): interfaz abstracta de consumidor de frames (open/write_frame/close/is_open/frame_count/reserve_frames), con `SerColorId` trasladado aquí para romper el include circular con `SerWriter`.
+- [x] `NullWriter` (`include/planetcap/core/null_writer.hpp`): sumidero sin E/S que cuenta frames; usado en preview sin grabación y en tests.
+- [x] `SerWriter` ahora hereda de `IFrameWriter` (`override`/`final`), sin cambios de comportamiento (SER v3 intacto).
+- [x] `CaptureEngine`: writer activo como `std::atomic<IFrameWriter*>` (`set_writer()` con `release`/`acquire`, sin `std::mutex`), permitiendo Rec/Stop en caliente; `PreviewBuffer*` opcional en el consumidor.
+- [x] `PreviewBuffer` (`include/planetcap/core/preview_buffer.hpp`): doble slot *latest-wins* SPSC, pre-asignado, *allocation-free* y sin data races (CAS por slot), con `try_publish`/`try_read`.
+- [x] `Histogram` (`include/planetcap/core/histogram.hpp`): `compute_histogram_mono8` sobre 256 bins en buffer del llamador, *allocation-free*.
+- [x] Tests unitarios: `test_frame_writer.cpp`, `test_preview_buffer.cpp` (incluye estrés concurrente sin *tearing*), `test_histogram.cpp` y ampliación de `test_capture_engine.cpp` (preview + swap de writer). Suite: 19/19 en verde.
+
+### Bloque 2.1: UI Qt (Completado)
+- [x] Ventana principal con tema oscuro / modo noche (rojo) (`src/ui/theme.hpp`, `src/ui/main_window.*`).
+- [x] Zona central de *Preview* acelerada por GPU (OpenGL 3.3 Core, textura `GL_RED`/`GL_R8`; `src/ui/preview_widget.*`).
+- [x] Panel de control: Ganancia, Exposición, ROI (informativo, fijo en caliente), Rec/Stop (swap `NullWriter`↔`SerWriter` con el motor parado) y Snapshot PNG (`src/ui/control_panel.*`).
+- [x] Panel de estado: Histograma en tiempo real, FPS (captura vs. render), % de uso del `FrameRingBuffer` (`src/ui/histogram_widget.*`, `src/ui/preview_controller.*`). Se añadió `FrameRingBuffer::capacity()` para el % de ocupación.
+- [x] Controlador de preview (`src/ui/preview_controller.*`): único lector del `PreviewBuffer` (~30 Hz), cálculo de histograma/FPS y snapshot PNG; `planetcap_core` sigue sin depender de Qt/OpenGL.
+- [x] Test: smoke headless `ui_smoke` (`QT_QPA_PLATFORM=offscreen planetcap --smoke`). Suite: 21/21 en verde.
+- Limitación MVP: preview solo Mono8; cambio de ROI en caliente no soportado.
 
 ## Fase 3: Hardware Real (Cámaras Nativas e INDI)
 Objetivo: Conectar cámaras físicas manteniendo intacto el `planetcap_core`.

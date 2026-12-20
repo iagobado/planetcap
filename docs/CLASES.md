@@ -1,0 +1,121 @@
+# PlanetCap — Resumen de Clases y Módulos
+
+Documento **vivo**: se actualiza al completar cada fase/bloque (ver `docs/ROADMAP.md`).
+Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módulo.
+
+> Regla de arquitectura: `planetcap_core` (módulos `core` y `camera`) **no** depende de Qt ni OpenGL.
+> La UI (`src/ui/`) sí depende de Qt5 Widgets/Gui + OpenGL.
+
+## Módulo `core` (`include/planetcap/core/`)
+
+### `FrameHeader` (struct)
+- **Ruta:** `include/planetcap/core/ring_buffer.hpp`
+- **Propósito:** metadatos de un frame (`sequence_id`, `timestamp_ns`, `width`, `height`, `bytes_per_pixel`).
+- **Notas:** copiable por valor; pensado para el *hot path*.
+
+### `FrameRingBuffer`
+- **Ruta:** `include/planetcap/core/ring_buffer.hpp`
+- **Propósito:** cola SPSC *lock-free* pre-asignada (productor cámara → consumidor escritor).
+- **API:** `try_push(header, span)` (false si lleno; incrementa `dropped_frames_`), `try_pop(header, span)`, `size()`, `dropped_frames()`, `max_frame_bytes()`, `capacity()`.
+- **Concurrencia:** SPSC; índices atómicos con `release`/`acquire`; `dropped_frames_` en `relaxed` (contador independiente). Sin `std::mutex`.
+- **Memoria:** *allocation-free* en `try_push`/`try_pop` (todo reservado en el constructor; `capacity_frames + 1` slots para distinguir lleno de vacío).
+
+### `PreviewBuffer`
+- **Ruta:** `include/planetcap/core/preview_buffer.hpp`
+- **Propósito:** doble slot *latest-wins* para la vista previa (publica el consumidor, lee la GUI).
+- **API:** `try_publish(header, span)`, `try_read(header, span)`, `max_frame_bytes()`.
+- **Concurrencia:** SPSC sin mutex; un flag `busy_` por slot (CAS) impide que productor y lector toquen el mismo slot a la vez.
+- **Memoria:** *allocation-free* tras el constructor (`2 * max_frame_bytes`).
+
+### `IFrameWriter` (interfaz) + `SerColorId` (enum)
+- **Ruta:** `include/planetcap/core/frame_writer.hpp`
+- **Propósito:** consumidor abstracto de frames; `CaptureEngine` no depende de la implementación concreta.
+- **API:** `open(...)`, `write_frame(header, span)`, `close()`, `is_open()`, `frame_count()`, `reserve_frames(n)`.
+- **Notas:** `write_frame`/`close` los invoca únicamente el hilo consumidor del engine.
+
+### `NullWriter`
+- **Ruta:** `include/planetcap/core/null_writer.hpp`
+- **Propósito:** `IFrameWriter` sin E/S (preview sin grabación y tests). Arranca abierto y cuenta frames.
+- **Concurrencia:** no *thread-safe* (lo usa el hilo consumidor). **Memoria:** *allocation-free*.
+
+### `SerWriter`
+- **Ruta:** `include/planetcap/core/ser_writer.hpp`
+- **Propósito:** vídeo SER v3 (cabecera 178 B + frames + tráiler de timestamps en ticks de 100 ns).
+- **API:** implementa `IFrameWriter`; `close()` vuelca timestamps y reescribe `frame_count` en la cabecera.
+- **Concurrencia:** no *thread-safe* con `write_frame`/`close`. **Memoria:** `reserve_frames()` evita realocaciones de `timestamps_` (la reserva `CaptureEngine::start()`).
+
+### `compute_histogram_mono8` (función)
+- **Ruta:** `include/planetcap/core/histogram.hpp`
+- **Propósito:** histograma Mono8 de 256 bins sobre buffer aportado por el llamador.
+- **Notas:** *allocation-free*; función pura (segura en cualquier hilo).
+
+### `CaptureEngine`
+- **Ruta:** `include/planetcap/core/capture_engine.hpp`
+- **Propósito:** orquesta 2 hilos — productor (`ICamera::grab_frame` → `FrameRingBuffer`) y consumidor (`FrameRingBuffer` → `PreviewBuffer` opcional → `IFrameWriter` activo).
+- **API:** `start(max_frames)`, `stop()`, `set_writer(IFrameWriter*)`/`writer()`, `is_running()`, contadores `grabbed_frames()`, `written_frames()`, `grab_errors()`, `write_errors()`, `dropped_frames()`.
+- **Concurrencia:** `start`/`stop` serializados con `control_mu_`; *swap* de writer atómico (`release`/`acquire`); el productor no toma mutex ni reserva memoria. `stop()` une ambos hilos y deja vaciar el ring.
+- **Precondiciones:** cámara/ring/writer viven más que el motor; `writer.is_open()` en `start()`; ROI/formato fijos durante la captura.
+
+## Módulo `camera` (`include/planetcap/camera/`)
+
+### `ICamera` (interfaz) + `PixelFormat`, `Roi`, `CameraInfo`, `GuideDirection`
+- **Ruta:** `include/planetcap/camera/icamera.hpp`
+- **Propósito:** abstracción de cámara (ciclo de vida, ROI, exposición, ganancia, formato, streaming y guiado ST4 opcional).
+- **API:** `open`/`close`/`is_open`, `set_roi`/`get_roi`, `set_exposure_us`/`get_exposure_us`, `set_gain`/`get_gain`, `set_pixel_format`/`get_pixel_format`, `start_capture`/`stop_capture`, `grab_frame(header, buffer, timeout_ms)`, `pulse_guide(...)` (no soportado por defecto).
+- **Notas:** `grab_frame` debe ser *allocation-free* y escribir en el buffer del llamador.
+
+### `MockCamera`
+- **Ruta:** `include/planetcap/camera/mock_camera.hpp`
+- **Propósito:** cámara virtual para tests/UI; genera un disco planetario oscilante en Mono8 (640×480 por defecto).
+- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`.
+- **Memoria:** sin *allocations* en `grab_frame`.
+
+## Módulo `ui` (`src/ui/`) — Fase 2 (Bloques 2.0/2.1)
+
+### `apply_dark_theme` (función inline)
+- **Ruta:** `src/ui/theme.hpp`
+- **Propósito:** tema oscuro/noche con acentos rojos (palette + stylesheet Fusion) sobre `QApplication`.
+- **Precondición:** tras crear `QApplication`, antes de los widgets. Hilo GUI.
+
+### `PreviewWidget`
+- **Ruta:** `src/ui/preview_widget.hpp/.cpp`
+- **Propósito:** `QOpenGLWidget` que muestra el último frame Mono8 como textura `GL_RED`/`GL_R8` (GLSL 3.30).
+- **API:** `uploadFrame(w, h, span)`, `clearFrame()`; sobreescribe `initializeGL()`/`paintGL()`.
+- **Notas:** triángulo a pantalla completa con `gl_VertexID` (sin VBO); reutiliza la textura con `glTexSubImage2D` si no cambian las dimensiones. Hilo GUI. **MVP: solo Mono8.**
+
+### `PreviewController`
+- **Ruta:** `src/ui/preview_controller.hpp/.cpp`
+- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
+- **API:** `start()`, `stop()`, `snapshot()` → `QString`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
+- **Memoria:** buffer `frame_` pre-dimensionado y `bins_` de 256 → *allocation-free* por tick. Hilo GUI.
+
+### `HistogramWidget`
+- **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
+- **Propósito:** dibuja el histograma de 256 bins en `paintEvent()`.
+- **API:** `setHistogram(const std::array<uint32_t,256>&)`. Hilo GUI.
+
+### `ControlPanel`
+- **Ruta:** `src/ui/control_panel.hpp/.cpp`
+- **Propósito:** panel de control de cámara: ganancia y exposición en vivo sobre `ICamera`, ROI/formato informativos, botones Rec/Stop y Snapshot.
+- **API:** `setRecording(bool)`, `setOnRecord/Stop/Snapshot(std::function<void()>)`. Hilo GUI.
+- **MVP:** el ROI no se cambia en caliente (exigiría redimensionar ring y preview).
+
+### `MainWindow`
+- **Ruta:** `src/ui/main_window.hpp/.cpp`
+- **Propósito:** ventana principal: preview OpenGL central + panel de control + panel de estado (FPS, uso del ring, dropped/errores, histograma).
+- **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer` y `CaptureEngine`.
+- **Rec/Stop:** `stop() → abrir/cerrar SER → set_writer() → start()` (contrato de `CaptureEngine`).
+- **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI.
+
+### `main` (`src/ui/main.cpp`)
+- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, aplica tema, monta cámara/ring/writers/preview/engine, muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
+
+## Tests por módulo (`tests/`)
+- `test_ring_buffer.cpp` → `RingBufferTest` (`FrameRingBuffer`: orden, drop, `capacity()`).
+- `test_mock_camera.cpp` → `MockCameraTest` (`MockCamera`).
+- `test_ser_writer.cpp` → `SerWriterTest` (`SerWriter`).
+- `test_frame_writer.cpp` → `NullWriterTest` + `FrameWriterInterfaceTest` (`NullWriter`, `IFrameWriter`).
+- `test_preview_buffer.cpp` → `PreviewBufferTest` (`PreviewBuffer`, incl. estrés sin *tearing*).
+- `test_histogram.cpp` → `HistogramTest` (`compute_histogram_mono8`).
+- `test_capture_engine.cpp` → `CaptureEngineTest` (`CaptureEngine`, incl. swap de writer y preview).
+- `ui_smoke` (ctest) → `planetcap --smoke` headless (`QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1`).
