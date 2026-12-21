@@ -82,9 +82,13 @@ GrabPanel::GrabPanel(QWidget* parent) : QWidget(parent) {
     // Objetivo / planeta (campo editable con sugerencias).
     target_combo_ = new QComboBox(this);
     target_combo_->setEditable(true);
-    target_combo_->addItems({QStringLiteral("Jupiter"), QStringLiteral("Saturno"),
-                             QStringLiteral("Marte"), QStringLiteral("Venus"),
-                             QStringLiteral("Luna"), QStringLiteral("Mercurio")});
+    // Sugerencias ordenadas desde el Sol hacia fuera. Solo ASCII: sanitize_component()
+    // sustituye cualquier carácter fuera de [A-Za-z0-9_-] por '_' en la ruta de salida.
+    target_combo_->addItems({QStringLiteral("Sol"), QStringLiteral("Mercurio"),
+                             QStringLiteral("Venus"), QStringLiteral("Luna"),
+                             QStringLiteral("Marte"), QStringLiteral("Jupiter"),
+                             QStringLiteral("Saturno"), QStringLiteral("Urano"),
+                             QStringLiteral("Neptuno"), QStringLiteral("Pluton")});
     target_combo_->setCurrentText(QStringLiteral("Jupiter"));
     target_combo_->setAccessibleName(QStringLiteral("Objetivo / planeta"));
     target_combo_->setToolTip(kTipTarget);
