@@ -6,6 +6,7 @@
 
 #include "planetcap/camera/icamera.hpp"
 #include "planetcap/core/capture_engine.hpp"
+#include "planetcap/core/mount_profile.hpp"
 #include "planetcap/core/null_writer.hpp"
 #include "planetcap/core/ser_writer.hpp"
 
@@ -14,7 +15,9 @@
 #include <QTimer>
 
 #include <memory>
+#include <string>
 #include <thread>
+#include <vector>
 
 class QButtonGroup;
 class QCloseEvent;
@@ -32,6 +35,10 @@ namespace planetcap::camera {
 class MockMountGuider;
 } // namespace planetcap::camera
 
+namespace planetcap::indi {
+class IndiMountGuider;
+} // namespace planetcap::indi
+
 namespace planetcap::ui {
 
 class PreviewWidget;
@@ -40,6 +47,7 @@ class GrabPanel;
 class FocusPanel;
 class AdcPanel;
 class GuidePanel;
+class IndiServerManager;
 
 // Ventana principal de PlanetCap (MVP): preview OpenGL central + panel de
 // control, histograma acotado y pestaña "Grab" (grabación libre / secuencias),
@@ -76,6 +84,9 @@ protected:
 
 private:
     enum class ActiveCapture { None, Libre, Sequence };
+    // Estado INDI que MainWindow reenvía a GuidePanel (el callback del
+    // IndiMountGuider llega desde su hilo worker y se marshala al hilo GUI).
+    enum class IndiUiState { Disconnected, Connecting, Connected };
 
     void startRecording();
     void stopRecording();
@@ -98,6 +109,20 @@ private:
     // Cambia entre Mono8 y RGB24 (modo color del asistente ADC) deteniendo y
     // reiniciando el motor; se rechaza durante una grabación/secuencia.
     void applyColorMode(bool color);
+
+    // --- Integración INDI (montura + indiserver) ---
+    void connectIndi(const core::MountProfile& profile);
+    void disconnectIndi();
+    void onIndiStateChanged(IndiUiState state, const std::string& detail);
+    void startIndiServer(const core::MountProfile& profile);
+    void stopIndiServer();
+    void editMountProfiles();
+    void parkMount();
+    // Aparca al terminar una grabación/secuencia si el checkbox de GrabPanel
+    // está marcado y hay montura INDI conectada.
+    void maybeParkOnFinish();
+    // Desconecta la montura y detiene el indiserver propio (cierre ordenado).
+    void shutdownIndi();
 
     // True si el widget con foco es un control que debe recibir la tecla
     // (botón, campo de texto, spin box, combo, slider, barra de pestañas o
@@ -139,6 +164,15 @@ private:
     // Montura simulada (solo con MockCamera). Se destruye antes que la cámara
     // (que es externa y vive más que MainWindow).
     std::unique_ptr<camera::MockMountGuider> mount_guider_;
+
+    // Montura INDI e indiserver propio (solo si se compiló con libindi).
+    // IndiMountGuider se declara después de IndiServerManager para destruirse
+    // antes (primero se desconecta el cliente y luego se para el servidor).
+    std::unique_ptr<IndiServerManager> indi_server_;
+#ifdef PLANETCAP_HAS_INDI
+    std::unique_ptr<indi::IndiMountGuider> indi_guider_;
+#endif
+    std::vector<core::MountProfile> mount_profiles_;
 
     // runner_ se declara ANTES que sequence_thread_ para que, al destruirse
     // MainWindow, el jthread se una (request_stop + join en ~jthread) antes de

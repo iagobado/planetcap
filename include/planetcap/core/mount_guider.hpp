@@ -28,6 +28,15 @@ public:
     // Envía un pulso de guiado de `duration_ms` ms en la dirección indicada.
     // Devuelve true si el pulso se aceptó.
     virtual bool pulse(camera::GuideDirection direction, uint32_t duration_ms) = 0;
+
+    // Aparca la montura si la implementación lo soporta (p. ej. INDI Park).
+    // Por defecto devuelve false (no soportado).
+    virtual bool park() { return false; }
+
+    // True si la montura está lista para recibir pulsos. Las implementaciones
+    // simuladas están siempre listas; la implementación INDI devuelve true solo
+    // tras completar la conexión con indiserver.
+    [[nodiscard]] virtual bool is_connected() const noexcept { return true; }
 };
 
 } // namespace planetcap::core

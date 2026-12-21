@@ -5,6 +5,7 @@
 #include "planetcap/camera/icamera.hpp"
 #include "planetcap/core/centroid.hpp"
 #include "planetcap/core/guider.hpp"
+#include "planetcap/core/mount_profile.hpp"
 
 #include <QString>
 #include <QWidget>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <vector>
 
 class QComboBox;
 class QDoubleSpinBox;
@@ -38,13 +40,22 @@ namespace planetcap::ui {
 // timers limpiamente.
 //
 // Teclado: Shift+flechas (↑/↓/→/←) emiten un pulso manual N/S/E/O cuando el
-// foco está dentro de la pestaña y el origen es Mock; los botones enfocados
-// responden a Espacio/Intro (que no debe disparar la grabación global).
+// foco está dentro de la pestaña y el origen es Mock o INDI; los botones
+// enfocados responden a Espacio/Intro (que no debe disparar la grabación global).
+//
+// INDI (Fase 3): cuando libindi está disponible se habilita el grupo "Montura
+// INDI" con selector de perfil, edición de perfiles, conectar/desconectar y
+// arrancar/detener indiserver. Con origen INDI los pulsos (manuales,
+// calibración y auto-guiado) se emiten por on_pulse_ hacia el IndiMountGuider;
+// el botón "Aparcar" se habilita solo con la montura INDI conectada.
 //
 // Thread-safety: solo hilo GUI. addCentroid() no reserva memoria (guarda el
 // último centroide en un std::optional preexistente).
 class GuidePanel final : public QWidget {
 public:
+    // Estado de la conexión INDI mostrado en el panel.
+    enum class IndiState { Unavailable, Disconnected, Connecting, Connected };
+
     explicit GuidePanel(QWidget* parent = nullptr);
 
     // Adapta el tema (el panel no dibuja con QPainter propio; los colores los
@@ -71,6 +82,33 @@ public:
     // deshabilitan). Por defecto solo Mock y Desactivado están activos.
     void setOriginAvailability(bool mock_enabled, bool st4_enabled, bool indi_enabled);
 
+    // --- Integración INDI ---
+
+    // Habilita los controles del grupo "Montura INDI" (requiere binario
+    // compilado con libindi). Con false el grupo queda deshabilitado.
+    void setIndiAvailable(bool available);
+
+    // Reemplaza la lista de perfiles del combo (conserva la selección por
+    // nombre si sigue existiendo).
+    void setMountProfiles(const std::vector<core::MountProfile>& profiles);
+
+    // Actualiza el estado de conexión mostrado y la habilitación de controles.
+    void setIndiState(IndiState state, const QString& detail = QString());
+
+    // Refleja si PlanetCap ha arrancado su propio indiserver.
+    void setIndiServerRunning(bool running);
+
+    [[nodiscard]] core::GuideOrigin origin() const noexcept { return origin_; }
+    [[nodiscard]] std::optional<core::MountProfile> currentProfile() const;
+
+    // Callbacks INDI (todos desde el hilo GUI).
+    void setOnIndiConnect(std::function<void(const core::MountProfile&)> cb);
+    void setOnIndiDisconnect(std::function<void()> cb);
+    void setOnIndiServerStart(std::function<void(const core::MountProfile&)> cb);
+    void setOnIndiServerStop(std::function<void()> cb);
+    void setOnEditProfiles(std::function<void()> cb);
+    void setOnPark(std::function<void()> cb);
+
     // Aborta la calibración en curso, detiene el auto-guiado y los timers
     // (cierre de ventana). Idempotente.
     void shutdown();
@@ -86,7 +124,9 @@ private:
     void stopAutoguide();
     void updateControlsEnabled();
     void updateMockDrift();
+    void updateIndiControls();
     void emitPulse(camera::GuideDirection dir, uint32_t ms);
+    [[nodiscard]] bool originActive() const noexcept;
     [[nodiscard]] core::GuiderConfig currentConfig() const;
 
     QComboBox* origin_combo_{nullptr};
@@ -95,6 +135,11 @@ private:
     QPushButton* calibrate_button_{nullptr};
     QPushButton* auto_button_{nullptr};
     QPushButton* park_button_{nullptr};
+    QComboBox* profile_combo_{nullptr};
+    QPushButton* edit_profiles_button_{nullptr};
+    QPushButton* indi_connect_button_{nullptr};
+    QPushButton* indi_server_button_{nullptr};
+    QLabel* indi_status_label_{nullptr};
     QPushButton* north_button_{nullptr};
     QPushButton* south_button_{nullptr};
     QPushButton* east_button_{nullptr};
@@ -110,11 +155,22 @@ private:
     std::function<void(camera::GuideDirection, uint32_t)> on_pulse_;
     std::function<void(core::GuideOrigin)> on_origin_changed_;
     std::function<void(bool)> on_drift_enabled_;
+    std::function<void(const core::MountProfile&)> on_indi_connect_;
+    std::function<void()> on_indi_disconnect_;
+    std::function<void(const core::MountProfile&)> on_indi_server_start_;
+    std::function<void()> on_indi_server_stop_;
+    std::function<void()> on_edit_profiles_;
+    std::function<void()> on_park_;
 
     core::GuideOrigin origin_{core::GuideOrigin::Mock};
     std::optional<core::Centroid> last_centroid_;
     core::GuiderCalibration calibration_{};
     bool auto_running_{false};
+
+    std::vector<core::MountProfile> profiles_;
+    IndiState indi_state_{IndiState::Unavailable};
+    bool indi_available_{false};
+    bool indi_server_running_{false};
 
     // Estado de la calibración (secuencia E/O/N/S).
     bool calibrating_{false};

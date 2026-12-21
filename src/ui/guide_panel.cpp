@@ -3,6 +3,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QKeySequence>
 #include <QLabel>
@@ -49,8 +50,8 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
         origin_model->appendRow(item);
     };
     add_origin(QStringLiteral("Mock (simulación)"), core::GuideOrigin::Mock, true);
-    add_origin(QStringLiteral("ST4 (Fase 3/4)"), core::GuideOrigin::St4, false);
-    add_origin(QStringLiteral("INDI (Fase 3/4)"), core::GuideOrigin::Indi, false);
+    add_origin(QStringLiteral("ST4 (no disponible)"), core::GuideOrigin::St4, false);
+    add_origin(QStringLiteral("INDI (PulseGuide)"), core::GuideOrigin::Indi, false);
     add_origin(QStringLiteral("Desactivado"), core::GuideOrigin::Disabled, true);
     origin_combo_->setModel(origin_model);
     origin_combo_->setCurrentIndex(kOriginMockRow);
@@ -58,7 +59,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     origin_combo_->setAccessibleDescription(
         QStringLiteral("Selecciona el origen de los pulsos de guiado"));
     origin_combo_->setToolTip(
-        QStringLiteral("Origen de guiado: simulación (Mock) o hardware (ST4/INDI, Fase 3/4)"));
+        QStringLiteral("Origen de guiado: simulación (Mock), montura INDI (PulseGuide) o desactivado"));
 
     // --- Etiquetas de estado ---
     status_label_ = new QLabel(QStringLiteral("Error: — px · Último pulso: — ms"), this);
@@ -92,8 +93,97 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     park_button_->setEnabled(false);
     park_button_->setAccessibleName(QStringLiteral("Aparcar montura"));
     park_button_->setAccessibleDescription(
-        QStringLiteral("Aparcado de montura no disponible hasta Fase 3/4 (libindi)"));
-    park_button_->setToolTip(QStringLiteral("Aparcar montura (Fase 3/4, requiere libindi)"));
+        QStringLiteral("Envía TELESCOPE_PARK al dispositivo INDI conectado"));
+    park_button_->setToolTip(QStringLiteral(
+        "Aparcar montura vía INDI (TELESCOPE_PARK); requiere conexión INDI y origen INDI"));
+    connect(park_button_, &QPushButton::clicked, this, [this] {
+        if (origin_ == core::GuideOrigin::Indi && on_park_) {
+            on_park_();
+        }
+    });
+
+    // --- Grupo "Montura INDI" (perfiles + conexión + indiserver) ---
+    auto* indi_group = new QGroupBox(QStringLiteral("Montura INDI"), this);
+    profile_combo_ = new QComboBox(indi_group);
+    profile_combo_->setAccessibleName(QStringLiteral("Perfil de montura INDI"));
+    profile_combo_->setAccessibleDescription(
+        QStringLiteral("Perfil de conexión (host, puerto y dispositivo INDI)"));
+    profile_combo_->setToolTip(
+        QStringLiteral("Perfil de montura INDI: host, puerto, dispositivo y driver a lanzar"));
+    profile_combo_->setEnabled(false);
+
+    edit_profiles_button_ = new QPushButton(QStringLiteral("Perfiles…"), indi_group);
+    edit_profiles_button_->setAccessibleName(QStringLiteral("Editar perfiles de montura"));
+    edit_profiles_button_->setAccessibleDescription(
+        QStringLiteral("Abre el diálogo para añadir, editar o eliminar perfiles INDI"));
+    edit_profiles_button_->setToolTip(QStringLiteral("Editar perfiles de montura INDI"));
+    edit_profiles_button_->setEnabled(false);
+    connect(edit_profiles_button_, &QPushButton::clicked, this, [this] {
+        if (on_edit_profiles_) {
+            on_edit_profiles_();
+        }
+    });
+
+    indi_connect_button_ = new QPushButton(QStringLiteral("Conectar INDI"), indi_group);
+    indi_connect_button_->setAccessibleName(QStringLiteral("Conectar o desconectar montura INDI"));
+    indi_connect_button_->setAccessibleDescription(QStringLiteral(
+        "Conecta con indiserver usando el perfil seleccionado o desconecta si ya está conectado"));
+    indi_connect_button_->setToolTip(
+        QStringLiteral("Conectar/desconectar con el servidor INDI (localhost:7624 por defecto)"));
+    indi_connect_button_->setEnabled(false);
+    connect(indi_connect_button_, &QPushButton::clicked, this, [this] {
+        if (indi_state_ == IndiState::Connected) {
+            if (on_indi_disconnect_) {
+                on_indi_disconnect_();
+            }
+        } else if (indi_state_ == IndiState::Disconnected) {
+            const auto profile = currentProfile();
+            if (profile.has_value() && on_indi_connect_) {
+                on_indi_connect_(*profile);
+            }
+        }
+    });
+
+    indi_server_button_ = new QPushButton(QStringLiteral("Arrancar indiserver"), indi_group);
+    indi_server_button_->setAccessibleName(QStringLiteral("Arrancar o detener indiserver"));
+    indi_server_button_->setAccessibleDescription(QStringLiteral(
+        "Lanza un indiserver propio con el driver del perfil o lo detiene si lo arrancó PlanetCap"));
+    indi_server_button_->setToolTip(QStringLiteral(
+        "Arranca/detiene un indiserver propio (nunca detiene un indiserver externo)"));
+    indi_server_button_->setEnabled(false);
+    connect(indi_server_button_, &QPushButton::clicked, this, [this] {
+        if (indi_server_running_) {
+            if (on_indi_server_stop_) {
+                on_indi_server_stop_();
+            }
+        } else {
+            const auto profile = currentProfile();
+            if (profile.has_value() && on_indi_server_start_) {
+                on_indi_server_start_(*profile);
+            }
+        }
+    });
+
+    indi_status_label_ = new QLabel(QStringLiteral("INDI: no disponible (sin libindi)"), indi_group);
+    indi_status_label_->setWordWrap(true);
+    indi_status_label_->setAccessibleName(QStringLiteral("Estado de la conexión INDI"));
+    indi_status_label_->setToolTip(QStringLiteral("Estado de la conexión con indiserver"));
+
+    auto* indi_profile_row = new QHBoxLayout;
+    indi_profile_row->setContentsMargins(0, 0, 0, 0);
+    indi_profile_row->addWidget(profile_combo_, 1);
+    indi_profile_row->addWidget(edit_profiles_button_);
+
+    auto* indi_buttons_row = new QHBoxLayout;
+    indi_buttons_row->setContentsMargins(0, 0, 0, 0);
+    indi_buttons_row->addWidget(indi_connect_button_);
+    indi_buttons_row->addWidget(indi_server_button_);
+
+    auto* indi_layout = new QVBoxLayout(indi_group);
+    indi_layout->addWidget(new QLabel(QStringLiteral("Perfil:"), indi_group));
+    indi_layout->addLayout(indi_profile_row);
+    indi_layout->addLayout(indi_buttons_row);
+    indi_layout->addWidget(indi_status_label_);
 
     // --- Botones manuales N/S/E/O en disposición de cruz ---
     const auto make_manual = [this](const QString& text, const QString& name, const QString& tip,
@@ -188,6 +278,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     // --- Layout ---
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(make_row(QStringLiteral("&Origen:"), origin_combo_));
+    layout->addWidget(indi_group);
     layout->addWidget(calibrate_button_);
     layout->addWidget(calib_label_);
     layout->addWidget(auto_button_);
@@ -222,7 +313,11 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
             [this](int) { onOriginChanged(); });
 
     // Orden lógico de tabulación.
-    QWidget::setTabOrder(origin_combo_, calibrate_button_);
+    QWidget::setTabOrder(origin_combo_, profile_combo_);
+    QWidget::setTabOrder(profile_combo_, edit_profiles_button_);
+    QWidget::setTabOrder(edit_profiles_button_, indi_connect_button_);
+    QWidget::setTabOrder(indi_connect_button_, indi_server_button_);
+    QWidget::setTabOrder(indi_server_button_, calibrate_button_);
     QWidget::setTabOrder(calibrate_button_, auto_button_);
     QWidget::setTabOrder(auto_button_, north_button_);
     QWidget::setTabOrder(north_button_, west_button_);
@@ -243,7 +338,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
         auto* shortcut = new QShortcut(QKeySequence(Qt::SHIFT | key), this);
         shortcut->setContext(Qt::WidgetWithChildrenShortcut);
         connect(shortcut, &QShortcut::activated, this, [this, dir] {
-            if (origin_ == core::GuideOrigin::Mock) {
+            if (originActive()) {
                 emitPulse(dir, currentConfig().manual_pulse_ms);
             }
         });
@@ -298,6 +393,136 @@ void GuidePanel::setOriginAvailability(bool mock_enabled, bool st4_enabled, bool
     if (!mock_enabled && origin_ == core::GuideOrigin::Mock) {
         origin_combo_->setCurrentIndex(kOriginDisabledRow);
     }
+    if (!indi_enabled && origin_ == core::GuideOrigin::Indi) {
+        origin_combo_->setCurrentIndex(kOriginDisabledRow);
+    }
+}
+
+void GuidePanel::setIndiAvailable(bool available) {
+    indi_available_ = available;
+    if (!available) {
+        indi_state_ = IndiState::Unavailable;
+        indi_server_running_ = false;
+        indi_status_label_->setText(QStringLiteral("INDI: no disponible (sin libindi)"));
+    } else if (indi_state_ == IndiState::Unavailable) {
+        indi_state_ = IndiState::Disconnected;
+        indi_status_label_->setText(QStringLiteral("INDI: desconectado"));
+    }
+    updateIndiControls();
+    updateControlsEnabled();
+}
+
+void GuidePanel::setMountProfiles(const std::vector<core::MountProfile>& profiles) {
+    profiles_ = profiles;
+    const QString previous = profile_combo_->currentText();
+    {
+        QSignalBlocker blocker(profile_combo_);
+        profile_combo_->clear();
+        for (const core::MountProfile& profile : profiles_) {
+            profile_combo_->addItem(QString::fromStdString(profile.name));
+        }
+        const int index = profile_combo_->findText(previous);
+        if (index >= 0) {
+            profile_combo_->setCurrentIndex(index);
+        } else if (!profiles_.empty()) {
+            profile_combo_->setCurrentIndex(0);
+        }
+    }
+    updateIndiControls();
+}
+
+std::optional<core::MountProfile> GuidePanel::currentProfile() const {
+    const int index = profile_combo_->currentIndex();
+    if (index < 0 || index >= static_cast<int>(profiles_.size())) {
+        return std::nullopt;
+    }
+    return profiles_[static_cast<std::size_t>(index)];
+}
+
+void GuidePanel::setIndiState(IndiState state, const QString& detail) {
+    indi_state_ = state;
+    switch (state) {
+        case IndiState::Unavailable:
+            indi_status_label_->setText(QStringLiteral("INDI: no disponible (sin libindi)"));
+            break;
+        case IndiState::Connecting:
+            indi_status_label_->setText(QStringLiteral("INDI: conectando…"));
+            break;
+        case IndiState::Connected: {
+            QString profile_text = QStringLiteral("conectado");
+            if (const auto profile = currentProfile(); profile.has_value()) {
+                profile_text = QStringLiteral("%1 · %2:%3 · %4")
+                                   .arg(QString::fromStdString(profile->name),
+                                        QString::fromStdString(profile->host))
+                                   .arg(profile->port)
+                                   .arg(QString::fromStdString(profile->device));
+            }
+            indi_status_label_->setText(detail.isEmpty()
+                                            ? QStringLiteral("INDI: conectado (%1)").arg(profile_text)
+                                            : QStringLiteral("INDI: conectado (%1) · %2")
+                                                  .arg(profile_text, detail));
+            break;
+        }
+        case IndiState::Disconnected:
+            indi_status_label_->setText(detail.isEmpty()
+                                            ? QStringLiteral("INDI: desconectado")
+                                            : QStringLiteral("INDI: desconectado (%1)").arg(detail));
+            break;
+    }
+    updateIndiControls();
+    updateControlsEnabled();
+}
+
+void GuidePanel::setIndiServerRunning(bool running) {
+    indi_server_running_ = running;
+    updateIndiControls();
+}
+
+void GuidePanel::updateIndiControls() {
+    const bool available = indi_available_;
+    const bool connected = (indi_state_ == IndiState::Connected);
+    const bool connecting = (indi_state_ == IndiState::Connecting);
+    profile_combo_->setEnabled(available && !profiles_.empty() && !connected && !connecting);
+    edit_profiles_button_->setEnabled(available && !connected && !connecting);
+    indi_connect_button_->setEnabled(available && (connected || indi_state_ == IndiState::Disconnected));
+    if (connected) {
+        indi_connect_button_->setText(QStringLiteral("Desconectar INDI"));
+    } else if (connecting) {
+        indi_connect_button_->setText(QStringLiteral("Conectando…"));
+    } else {
+        indi_connect_button_->setText(QStringLiteral("Conectar INDI"));
+    }
+    indi_server_button_->setEnabled(available && !connecting);
+    indi_server_button_->setText(indi_server_running_ ? QStringLiteral("Detener indiserver")
+                                                      : QStringLiteral("Arrancar indiserver"));
+}
+
+bool GuidePanel::originActive() const noexcept {
+    return origin_ == core::GuideOrigin::Mock || origin_ == core::GuideOrigin::Indi;
+}
+
+void GuidePanel::setOnIndiConnect(std::function<void(const core::MountProfile&)> cb) {
+    on_indi_connect_ = std::move(cb);
+}
+
+void GuidePanel::setOnIndiDisconnect(std::function<void()> cb) {
+    on_indi_disconnect_ = std::move(cb);
+}
+
+void GuidePanel::setOnIndiServerStart(std::function<void(const core::MountProfile&)> cb) {
+    on_indi_server_start_ = std::move(cb);
+}
+
+void GuidePanel::setOnIndiServerStop(std::function<void()> cb) {
+    on_indi_server_stop_ = std::move(cb);
+}
+
+void GuidePanel::setOnEditProfiles(std::function<void()> cb) {
+    on_edit_profiles_ = std::move(cb);
+}
+
+void GuidePanel::setOnPark(std::function<void()> cb) {
+    on_park_ = std::move(cb);
 }
 
 void GuidePanel::shutdown() {
@@ -315,13 +540,11 @@ void GuidePanel::onOriginChanged() {
     if (origin == origin_) {
         return;
     }
+    // Cambiar de origen (o desactivarlo) aborta cualquier calibración o
+    // auto-guiado en curso: la calibración es específica de la montura activa.
+    abortCalibration(QStringLiteral("cancelada (cambio de origen)"));
+    stopAutoguide();
     origin_ = origin;
-    if (origin_ != core::GuideOrigin::Mock) {
-        // Cambiar a Desactivado (o a un origen sin hardware) aborta cualquier
-        // calibración o auto-guiado en curso y detiene los timers.
-        abortCalibration(QStringLiteral("cancelada (origen desactivado)"));
-        stopAutoguide();
-    }
     updateControlsEnabled();
     updateMockDrift();
     if (on_origin_changed_) {
@@ -331,7 +554,7 @@ void GuidePanel::onOriginChanged() {
 
 void GuidePanel::onAutoToggled(bool checked) {
     if (checked) {
-        if (origin_ != core::GuideOrigin::Mock) {
+        if (!originActive()) {
             QSignalBlocker blocker(auto_button_);
             auto_button_->setChecked(false);
             return;
@@ -350,7 +573,7 @@ void GuidePanel::onAutoToggled(bool checked) {
 }
 
 void GuidePanel::startCalibration() {
-    if (origin_ != core::GuideOrigin::Mock || calibrating_) {
+    if (!originActive() || calibrating_) {
         return;
     }
     if (!last_centroid_.has_value()) {
@@ -381,7 +604,7 @@ void GuidePanel::abortCalibration(const QString& reason) {
     calibrating_ = false;
     calibrate_timer_->stop();
     calibration_ = {};
-    calibrate_button_->setEnabled(origin_ == core::GuideOrigin::Mock);
+    calibrate_button_->setEnabled(originActive());
     calib_label_->setText(QStringLiteral("Calibración: %1").arg(reason));
     updateMockDrift();
 }
@@ -450,7 +673,7 @@ void GuidePanel::onCalibTimer() {
     // Fin de la secuencia: derivar tasa y ángulo.
     calibrating_ = false;
     calibrate_timer_->stop();
-    calibrate_button_->setEnabled(origin_ == core::GuideOrigin::Mock);
+    calibrate_button_->setEnabled(originActive());
     updateMockDrift();
     const auto cal = core::calibrate_guider(calib_measurement_);
     if (cal.has_value()) {
@@ -466,7 +689,7 @@ void GuidePanel::onCalibTimer() {
 }
 
 void GuidePanel::onAutoTimer() {
-    if (!auto_running_ || origin_ != core::GuideOrigin::Mock) {
+    if (!auto_running_ || !originActive()) {
         return;
     }
     if (!last_centroid_.has_value() || roi_width_ == 0 || roi_height_ == 0) {
@@ -511,13 +734,15 @@ void GuidePanel::stopAutoguide() {
 }
 
 void GuidePanel::updateControlsEnabled() {
-    const bool mock = (origin_ == core::GuideOrigin::Mock);
-    calibrate_button_->setEnabled(mock && !calibrating_);
-    auto_button_->setEnabled(mock);
-    north_button_->setEnabled(mock);
-    south_button_->setEnabled(mock);
-    east_button_->setEnabled(mock);
-    west_button_->setEnabled(mock);
+    const bool active = originActive();
+    calibrate_button_->setEnabled(active && !calibrating_);
+    auto_button_->setEnabled(active);
+    north_button_->setEnabled(active);
+    south_button_->setEnabled(active);
+    east_button_->setEnabled(active);
+    west_button_->setEnabled(active);
+    park_button_->setEnabled(origin_ == core::GuideOrigin::Indi &&
+                             indi_state_ == IndiState::Connected);
 }
 
 void GuidePanel::updateMockDrift() {

@@ -83,8 +83,14 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 ### `IMountGuider` (interfaz)
 - **Ruta:** `include/planetcap/core/mount_guider.hpp`
 - **Propósito:** abstracción del control de montura para guiado (ST4 vía SDK de cámara, INDI PulseGuide, o montura simulada), reutilizando `camera::GuideDirection`.
-- **API:** `origin() -> GuideOrigin`, `pulse(GuideDirection, uint32_t duration_ms) -> bool`.
+- **API:** `origin() -> GuideOrigin`, `pulse(GuideDirection, uint32_t duration_ms) -> bool`, `park() -> bool` (por defecto `false`: no soportado), `is_connected() const noexcept -> bool` (por defecto `true`: monturas simuladas siempre listas).
 - **Notas:** mantiene el hardware real fuera del core/UI; permite testear el guiado contra `MockMountGuider` en CI.
+
+### `MountProfile` (struct) + funciones de perfiles INDI
+- **Ruta:** `include/planetcap/core/mount_profile.hpp`, `src/core/mount_profile.cpp`
+- **Propósito:** perfil de conexión de una montura vía INDI: `name` (visible), `host`, `port` (7624), `device` (p. ej. `EQMod Mount`), `serial_port`, `baud` (por ahora informativos: no se envían al driver) e `indi_driver` (ejecutable que lanza indiserver, p. ej. `indi_eqmod_telescope`).
+- **Funciones:** `simulator_mount_profile()`, `default_mount_profile()`, `default_mount_profiles()` (simulador + EQMod), `valid_mount_profile()` (`name`/`host`/`device` no vacíos, `port` 1..65535, `baud` > 0; `indi_driver` opcional), `serialize_mount_profiles(span)` / `parse_mount_profiles(string_view)` (formato clave=valor con secciones `[profile]`, ignora comentarios/claves desconocidas y descarta perfiles inválidos), `load_mount_profiles(path)` (devuelve los perfiles por defecto si no hay fichero/corrupto) y `save_mount_profiles(path, span)` (crea directorios padre; `false` ante error de E/S).
+- **Notas:** *allocation-free* no (no es hot path). Serialización/parseo son funciones puras/thread-safe; la carga/guardado no es thread-safe y se usa desde el hilo GUI. `planetcap_core` sigue sin depender de Qt.
 
 ### `PixelFormatSpec` (struct) + `pixel_format_spec` (función)
 - **Ruta:** `include/planetcap/core/sequence.hpp`
@@ -136,6 +142,15 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **API:** `origin() == GuideOrigin::Mock`, `pulse(direction, duration_ms)` → `nudge_center(round(rate·t·dir))`; `rate_px_s()`, `angle_deg()`.
 - **Concurrencia:** no *thread-safe* por sí misma (se usa desde el hilo GUI); el desplazamiento se aplica con átomicos de `MockCamera` (seguro frente al hilo de captura).
 
+## Módulo `indi` (`src/indi/`) — integración con libindi (opcional)
+
+### `IndiMountGuider`
+- **Ruta:** `src/indi/indi_mount_guider.hpp`, `src/indi/indi_mount_guider.cpp` (biblioteca estática `planetcap_indi`, solo si CMake detecta libindi; se enlaza `-lindiclient` explícitamente)
+- **Propósito:** implementación de `core::IMountGuider` sobre libindi para monturas INDI: `pulse()` envía `TELESCOPE_TIMED_GUIDE_NS`/`TELESCOPE_TIMED_GUIDE_WE` (ambos elementos del eje en un único vector, con el eje opuesto a 0) y `park()` envía `TELESCOPE_PARK` (`PARK`/`UNPARK`). El cliente interno (subclase de `INDI::BaseClient`) detecta la propiedad `CONNECTION` del dispositivo, envía `CONNECT=On` y espera a que el driver confirme `IPS_OK` y defina las propiedades de guiado antes de marcar `Connected`; si `CONNECTION` pasa a `IPS_ALERT` o indiserver cae, lo reporta por callback.
+- **API:** `connect(profile, StateCallback = {})` (asíncrono: `std::jthread` que ejecuta `connectServer()` con timeout de 2 s y espera hasta 6 s a que el dispositivo INDI conecte; `false` si el perfil es inválido o ya hay conexión/intento), `disconnect()`, `origin() -> GuideOrigin::Indi`, `pulse(dir, ms)`, `park()`, `is_connected()`, `state() -> ConnectionState { Disconnected, Connecting, Connected }`, `profile()`; `using StateCallback = std::function<void(ConnectionState, const std::string&)>`.
+- **Concurrencia:** `pulse()`/`park()`/`is_connected()` seguros desde varios hilos (átomos `acquire`/`release` + mutex interno para el cliente); `connect()`/`disconnect()` se serializan en el hilo GUI. El callback de estado se invoca fuera del mutex interno (Connecting en el hilo llamante; Connected/Disconnected desde el worker o el hilo lector si cae el servidor), por lo que la UI debe reenviarlo con `Qt::QueuedConnection`. `disconnect()` y el destructor unen el `std::jthread` **antes** de cerrar/destruir el cliente INDI.
+- **Memoria:** `pulse()`/`park()` construyen la propiedad INDI (reservan memoria); no son *allocation-free* ni se usan en el hot path de captura. `park()` devuelve `false` si el driver no expone `TELESCOPE_PARK`.
+
 ## Módulo `ui` (`src/ui/`) — Fase 2 (Bloques 2.0/2.1)
 
 ### `Theme` (enum) + `ThemeManager`
@@ -179,10 +194,25 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 ### `GrabPanel`
 - **Ruta:** `src/ui/grab_panel.hpp/.cpp`
 - **Propósito:** pestaña **Grab** del panel derecho: configuración de captura y secuencias (widget de datos puro, sin lógica de captura).
-- **Controles:** carpeta base (`QLineEdit` + botón `…` con `QFileDialog`), vista previa de ruta automática, objetivo editable (`QComboBox` con sugerencias en orden desde el Sol: Sol, Mercurio, Venus, Luna, Marte, Jupiter, Saturno, Urano, Neptuno, Pluton; sin tildes porque `sanitize_component()` solo admite `[A-Za-z0-9_-]`), modo `GrabMode { Libre, Single, Sequence }`, tipo de límite (Segundos/Frames) + valor, nº de vídeos, pausa, y checkbox "Aparcar montura (INDI Park)" deshabilitado hasta la Fase 3/4.
-- **API:** `mode()`, `baseDir()`, `target()`, `limitIsFrames()`, `limitValue()`, `videoCount()`, `pauseSeconds()`. La vista previa de ruta usa `core::build_output_dir()` y se actualiza al cambiar carpeta/objetivo.
-- **Estado:** `applyModeEnabledState()` habilita/deshabilita límite (solo Único/Secuencia) y vídeos/pausa (solo Secuencia); `applyLimitTypeState()` ajusta rango/sufijo/valor por defecto (30 s / 1000 frames). `setBusy(bool)` deshabilita los campos y añade el aviso `(deshabilitado durante una grabación/secuencia)` a sus tooltips mientras hay captura/secuencia activa (el checkbox de aparcado no se toca); al salir de busy se reaplica `applyModeEnabledState()`.
+- **Controles:** carpeta base (`QLineEdit` + botón `…` con `QFileDialog`), vista previa de ruta automática, objetivo editable (`QComboBox` con sugerencias en orden desde el Sol: Sol, Mercurio, Venus, Luna, Marte, Jupiter, Saturno, Urano, Neptuno, Pluton; sin tildes porque `sanitize_component()` solo admite `[A-Za-z0-9_-]`), modo `GrabMode { Libre, Single, Sequence }`, tipo de límite (Segundos/Frames) + valor, nº de vídeos, pausa, y checkbox "Aparcar montura (INDI Park) al terminar" (habilitado solo con montura INDI conectada).
+- **API:** `mode()`, `baseDir()`, `target()`, `limitIsFrames()`, `limitValue()`, `videoCount()`, `pauseSeconds()`, `setParkAvailable(bool)`, `parkOnFinish() const noexcept` (true solo si el checkbox está marcado y habilitado). La vista previa de ruta usa `core::build_output_dir()` y se actualiza al cambiar carpeta/objetivo.
+- **Estado:** `applyModeEnabledState()` habilita/deshabilita límite (solo Único/Secuencia) y vídeos/pausa (solo Secuencia); `applyLimitTypeState()` ajusta rango/sufijo/valor por defecto (30 s / 1000 frames). `setBusy(bool)` deshabilita los campos y añade el aviso `(deshabilitado durante una grabación/secuencia)` a sus tooltips mientras hay captura/secuencia activa (el checkbox de aparcado no se toca: su estado depende de la conexión INDI); al salir de busy se reaplica `applyModeEnabledState()`.
 - **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` y `setTabOrder` lógico. Hilo GUI.
+
+### `MountProfileStore` (funciones)
+- **Ruta:** `src/ui/mount_profile_store.hpp/.cpp`
+- **Propósito:** persistencia de perfiles de montura en `QStandardPaths::AppConfigLocation` (`mount_profiles.conf`), creando el directorio con `QDir::mkpath()` si no existe.
+- **API:** `mountProfilesFilePath()` (vacío si no hay ruta/permiso), `loadMountProfiles()` (delega en `core::load_mount_profiles`, devuelve los perfiles por defecto si no hay fichero), `saveMountProfiles(span)`. Hilo GUI; no es *allocation-free*.
+
+### `MountProfileDialog`
+- **Ruta:** `src/ui/mount_profile_dialog.hpp/.cpp`
+- **Propósito:** diálogo modal para editar la lista de perfiles INDI: lista de perfiles, botones Añadir/Duplicar/Eliminar y formulario con Nombre, Host, Puerto, Dispositivo, Puerto serie, Baudios (serie/baudios marcados como informativos por ahora) y Driver INDI. Actualiza el modelo en vivo con guarda `updating_` y valida con `core::valid_mount_profile()` antes de aceptar (muestra `QMessageBox` y selecciona el perfil inválido). No persiste por sí mismo: `MainWindow` guarda `profiles()` al aceptar.
+- **API:** `MountProfileDialog(const std::vector<core::MountProfile>&, QWidget*)`, `profiles()`. Hilo GUI; accesibilidad (`setAccessibleName`/`setToolTip`, mnemónicos y `setTabOrder`).
+
+### `IndiServerManager`
+- **Ruta:** `src/ui/indi_server_manager.hpp/.cpp`
+- **Propósito:** lanzar/detener un `indiserver` propio con `QProcess` (busca `indiserver` en PATH con `QStandardPaths::findExecutable`, `waitForStarted` 3 s; `stop()` usa `terminate` + 2 s y `kill` + 1 s). Bandera `owns_server_`: `stop()` y el destructor **nunca** detienen un indiserver externo.
+- **API:** `start(drivers, QString* error = nullptr)`, `stop()`, `isRunning()`, `ownsServer()`, `lastError()`, `pid()`. Hilo GUI; no thread-safe.
 
 ### `FocusGraph`
 - **Ruta:** `src/ui/focus_graph.hpp/.cpp`
@@ -209,13 +239,13 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `GuidePanel`
 - **Ruta:** `src/ui/guide_panel.hpp/.cpp`
-- **Propósito:** pestaña **Guía** del panel derecho: calibración automática E/O/N/S y auto-guiado planetario por centroide, más pulsos manuales N/S/E/O. Todo el estado de UI/tiempos vive en el hilo GUI (sin `Q_OBJECT`/moc).
-- **Controles:** combo de origen (`QComboBox` con `QStandardItemModel`: Mock activo; ST4/INDI deshabilitados con tooltip "Fase 3/4"; Desactivado), botón **Calibrar**, botón checkable **Activar auto-guiado**, etiquetas de calibración (`RA x px/s · DEC y px/s · θ z°`) y estado (`Error: X px · Último pulso: Y ms`), cruz manual **N/S/E/O**, botón **Aparcar** deshabilitado (Fase 3/4), y 5 parámetros (`Agresividad %`, `Zona muerta px`, `Pulso máximo ms`, `Intervalo ms`, `Pulso manual ms`).
-- **Calibración:** máquina de estados con `QTimer` (120 ms, 3 ticks de asentamiento): fija la línea base con la deriva ya congelada, lanza E→mide, O→mide, N→mide, S→mide sobre el centroide recibido y llama a `core::calibrate_guider()`.
-- **Auto-guiado:** `QTimer` cada `pulse_interval_ms`; error = centroide − centro del ROI; `compute_guide_correction()` (calibrado) o `compute_guide_correction_fallback()`; emite pulsos por `on_pulse_`.
-- **API:** `setTheme(Theme)`, `addCentroid(const std::optional<core::Centroid>&)` (allocation-free), `setRoi(w,h)`, `setOnPulse(std::function<void(camera::GuideDirection,uint32_t)>)`, `setOnOriginChanged(...)`, `setOnDriftEnabled(std::function<void(bool)>)`, `setOriginAvailability(mock,st4,indi)`, `shutdown()`.
-- **Cierre/aborto:** cambiar el origen a Desactivado o llamar a `shutdown()` (en `closeEvent`/`~MainWindow`) aborta la calibración, detiene los timers y descongela la deriva.
-- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip`, `setTabOrder` lógico (incluye `park_button_` entre la cruz N/S/E/O y "Agresividad"; deshabilitado en Fase 3/4, por lo que Tab lo salta correctamente hasta que se habilite) y mnemónicos en las etiquetas. Atajos **Shift+flechas** (↑/↓/→/← = N/S/E/O) con `QShortcut` en contexto `Qt::WidgetWithChildrenShortcut` (solo con foco dentro de la pestaña y origen Mock), documentados en los tooltips; los botones enfocados se activan con Espacio/Intro.
+- **Propósito:** pestaña **Guía** del panel derecho: calibración automática E/O/N/S y auto-guiado planetario por centroide, más pulsos manuales N/S/E/O. Incluye el grupo **Montura INDI** (perfiles, conectar/desconectar, arrancar/detener indiserver y estado). Todo el estado de UI/tiempos vive en el hilo GUI (sin `Q_OBJECT`/moc).
+- **Controles:** combo de origen (`QComboBox` con `QStandardItemModel`: Mock activo; ST4 no disponible; INDI (PulseGuide) activo si se compiló con libindi; Desactivado), grupo INDI con combo de perfiles + botón **Perfiles…**, botones **Conectar INDI / Desconectar INDI**, **Arrancar indiserver / Detener indiserver** y etiqueta de estado (`INDI: conectado (perfil · host:puerto · device)`, etc.), botón **Calibrar**, botón checkable **Activar auto-guiado**, etiquetas de calibración (`RA x px/s · DEC y px/s · θ z°`) y estado (`Error: X px · Último pulso: Y ms`), cruz manual **N/S/E/O**, botón **Aparcar** (habilitado solo con origen INDI y montura INDI conectada), y 5 parámetros (`Agresividad %`, `Zona muerta px`, `Pulso máximo ms`, `Intervalo ms`, `Pulso manual ms`).
+- **Calibración:** máquina de estados con `QTimer` (120 ms, 3 ticks de asentamiento): fija la línea base con la deriva ya congelada, lanza E→mide, O→mide, N→mide, S→mide sobre el centroide recibido y llama a `core::calibrate_guider()`. Se permite con origen Mock o INDI.
+- **Auto-guiado:** `QTimer` cada `pulse_interval_ms`; error = centroide − centro del ROI; `compute_guide_correction()` (calibrado) o `compute_guide_correction_fallback()`; emite pulsos por `on_pulse_` (con origen INDI, `MainWindow` los enruta a `IndiMountGuider`). Se permite con origen Mock o INDI.
+- **API:** `setTheme(Theme)`, `addCentroid(const std::optional<core::Centroid>&)` (allocation-free), `setRoi(w,h)`, `setOnPulse(std::function<void(camera::GuideDirection,uint32_t)>)`, `setOnOriginChanged(...)`, `setOnDriftEnabled(std::function<void(bool)>)`, `setOriginAvailability(mock,st4,indi)`, `origin()`, `shutdown()`. INDI: `enum class IndiState { Unavailable, Disconnected, Connecting, Connected }`, `setIndiAvailable(bool)`, `setMountProfiles(vector)`, `setIndiState(IndiState, detail)`, `setIndiServerRunning(bool)`, `currentProfile() -> std::optional<core::MountProfile>`, `setOnIndiConnect(cb(profile))`, `setOnIndiDisconnect(cb)`, `setOnIndiServerStart(cb(profile))`, `setOnIndiServerStop(cb)`, `setOnEditProfiles(cb)`, `setOnPark(cb)`.
+- **Cierre/aborto:** cambiar de origen, desactivarlo o llamar a `shutdown()` (en `closeEvent`/`~MainWindow`) aborta la calibración, detiene el auto-guiado/los timers y descongela la deriva.
+- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip`, `setTabOrder` lógico (origen → perfil → Perfiles… → Conectar INDI → indiserver → Calibrar → auto-guiado → cruz N/S/E/O → Aparcar → parámetros) y mnemónicos en las etiquetas. Atajos **Shift+flechas** (↑/↓/→/← = N/S/E/O) con `QShortcut` en contexto `Qt::WidgetWithChildrenShortcut` (solo con foco dentro de la pestaña y origen Mock o INDI), documentados en los tooltips; los botones enfocados se activan con Espacio/Intro.
 
 ### `MainWindow`
 - **Ruta:** `src/ui/main_window.hpp/.cpp`
@@ -231,10 +261,11 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Cola/secuencia:** `QTimer` (~200 ms) → `onSequencePoll()` actualiza la barra de estado (`Cola: i/total (mm:ss)`), une el hilo y restaura el preview al completar/detener/fallar. `stopSequence()` señaliza `request_stop()`; `closeEvent()`/`~MainWindow()` hacen `request_stop()` + `join()` para no cortar a medias el SER. `runner_` se declara antes que `sequence_thread_` (el `jthread` se une antes de liberar el runner).
 - **Atajos:** **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`. Se gestionan con un `eventFilter` instalado sobre `qApp` (`MainWindow::eventFilter`, no `QShortcut`) que solo actúa cuando `QApplication::activeWindow() == this` y el foco no está en un control interactivo (`hasInteractiveFocus()`: `QAbstractButton`, `QLineEdit`, `QAbstractSpinBox`, `QComboBox`, `QSlider`, `QTabBar`, `QAbstractItemView`) e ignora la autorepetición; así, p. ej., con foco en un botón N/S/E/O, **Espacio** pulsa el botón y no inicia/para la grabación.
 - **Estado:** etiquetas FPS/ring/dropped/errores; `queue_label_` persistente en la `QStatusBar`. Mientras hay captura activa deshabilita `GrabPanel`.
+- **Integración INDI:** si el binario se compiló con libindi (`PLANETCAP_HAS_INDI`, biblioteca `planetcap_indi`), `MainWindow` crea `IndiMountGuider` y `IndiServerManager`, carga los perfiles con `loadMountProfiles()` (persistidos en `QStandardPaths::AppConfigLocation`), enruta los pulsos de `GuidePanel` al guiador según el origen (`Mock` o `Indi`) y cablea los callbacks de conectar/desconectar, arrancar/parar indiserver, editar perfiles (diálogo modal + `saveMountProfiles`) y aparcar. El callback de estado del guiador (hilo worker) se reenvía al hilo GUI con `QMetaObject::invokeMethod(..., Qt::QueuedConnection)`; al conectar se habilita el checkbox "Aparcar montura (INDI Park)" de `GrabPanel` y, si está marcado, se envía `park()` al terminar una grabación libre o una secuencia completada (`maybeParkOnFinish()`). `shutdownIndi()` (en `closeEvent`/`~MainWindow`) desconecta la montura y detiene solo el indiserver propio. Sin libindi los controles INDI aparecen deshabilitados y los callbacks muestran "Binario compilado sin soporte INDI".
 - **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI para la UI; el `SequenceRunner` corre en su `std::jthread`.
 
 ### `main` (`src/ui/main.cpp`)
-- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, instancia `ThemeManager` y aplica el tema inicial (`Dark` por defecto; `--theme nightred` para arrancar en rojo nocturno), monta cámara/ring/writers/preview/engine (ring y preview dimensionados a 3 bytes/píxel para admitir RGB24 del asistente ADC), muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
+- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication` y fija `organizationName`/`applicationName` a `PlanetCap` (ruta de `QStandardPaths::AppConfigLocation` para los perfiles INDI), instancia `ThemeManager` y aplica el tema inicial (`Dark` por defecto; `--theme nightred` para arrancar en rojo nocturno), monta cámara/ring/writers/preview/engine (ring y preview dimensionados a 3 bytes/píxel para admitir RGB24 del asistente ADC), muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
 
 ## Tests por módulo (`tests/`)
 - `test_ring_buffer.cpp` → `RingBufferTest` (`FrameRingBuffer`: orden, drop, `capacity()`).
@@ -246,6 +277,8 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - `test_focus_metric.cpp` → `FocusMetricTest` (`compute_focus_metric_mono8/mono16`: vacío/plano, desenfoque, independencia de tamaño, Mono16).
 - `test_centroid.cpp` → `CentroidTest` (`compute_centroid_mono8/mono16`: vacío/plano, disco en coordenadas conocidas, ruido de fondo con umbral automático/fijo, `min_pixels`, Mono16).
 - `test_guider.cpp` → `GuiderTest` + `MockMountGuiderTest` (calibración con cámara rotada, calibración inválida, zona muerta, signos y agresividad, clamp, pulso mínimo, fallback, pulsos de `MockMountGuider`, desplazamiento del disco y calibración+corrección end-to-end).
+- `test_mount_profile.cpp` → `MountProfileTest` (`MountProfile` y utilidades: perfiles por defecto, validación, round-trip serialize/parse con `=` y saltos de línea, comentarios/claves desconocidas/CRLF, guardado/carga en disco, fichero corrupto/ausente, ruta vacía).
+- `test_indi_mount_guider.cpp` (solo si `PLANETCAP_HAS_INDI`) → `IndiMountGuiderTest` (origen INDI y estado inicial, `pulse`/`park` fallan sin conexión, `connect` rechaza perfiles inválidos, fallo de conexión notifica `Disconnected` por callback, el destructor une el worker durante un intento de conexión con host inalcanzable).
 - `test_capture_engine.cpp` → `CaptureEngineTest` (`CaptureEngine`, incl. swap de writer y preview).
 - `ui_smoke` (ctest) → `planetcap --smoke` headless (`QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1`).
 - `ui_smoke_nightred` (ctest) → `planetcap --smoke --theme nightred` (valida la carga del QSS rojo embebido en recursos).

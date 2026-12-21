@@ -25,6 +25,9 @@ int main(int argc, char** argv) {
     QSurfaceFormat::setDefaultFormat(format);
 
     QApplication app(argc, argv);
+    // Identidad de la app para QStandardPaths (perfiles INDI en AppConfigLocation).
+    QCoreApplication::setOrganizationName(QStringLiteral("PlanetCap"));
+    QCoreApplication::setApplicationName(QStringLiteral("PlanetCap"));
 
     bool smoke = false;
     planetcap::ui::Theme initial_theme = planetcap::ui::Theme::Dark;

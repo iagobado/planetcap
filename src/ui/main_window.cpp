@@ -5,6 +5,9 @@
 #include "grab_panel.hpp"
 #include "guide_panel.hpp"
 #include "histogram_widget.hpp"
+#include "indi_server_manager.hpp"
+#include "mount_profile_dialog.hpp"
+#include "mount_profile_store.hpp"
 #include "preview_widget.hpp"
 
 #include "planetcap/camera/mock_camera.hpp"
@@ -12,6 +15,10 @@
 #include "planetcap/core/capture_paths.hpp"
 #include "planetcap/core/sequence.hpp"
 #include "planetcap/core/sequence_runner.hpp"
+
+#ifdef PLANETCAP_HAS_INDI
+#include "indi_mount_guider.hpp"
+#endif
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -28,6 +35,7 @@
 #include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStringList>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
@@ -105,20 +113,15 @@ MainWindow::MainWindow(camera::ICamera& camera,
     // Slider de desenfoque simulado y montura simulada: solo tienen sentido con
     // la MockCamera. Ayudas de desarrollo acotadas a simulación; no contaminan
     // ICamera.
+    const bool is_mock_camera = (dynamic_cast<camera::MockCamera*>(&camera_) != nullptr);
     if (auto* mock = dynamic_cast<camera::MockCamera*>(&camera_)) {
         focus_panel_->showBlurSlider(true, mock->get_blur_radius());
         focus_panel_->setOnBlurChanged(
             [mock](uint32_t radius) { mock->set_blur_radius(radius); });
 
         mount_guider_ = std::make_unique<camera::MockMountGuider>(*mock, 10.0, 0.0);
-        guide_panel_->setOnPulse([this](camera::GuideDirection dir, uint32_t ms) {
-            if (mount_guider_) {
-                (void)mount_guider_->pulse(dir, ms);
-            }
-        });
         guide_panel_->setOnDriftEnabled(
             [mock](bool enabled) { mock->set_drift_enabled(enabled); });
-        guide_panel_->setOriginAvailability(true, false, false);
 
         // Controles de simulación del asistente ADC: modo color (RGB24) y
         // dispersión simulada. Solo tienen sentido con la MockCamera.
@@ -128,9 +131,53 @@ MainWindow::MainWindow(camera::ICamera& camera,
             [mock](int32_t px) { mock->set_dispersion_px(px); });
         adc_panel_->setOnColorModeChanged([this](bool on) { applyColorMode(on); });
     } else {
-        guide_panel_->setOriginAvailability(false, false, false);
         adc_panel_->showTestControls(false, 0);
     }
+
+    // Enrutado de pulsos según el origen activo (Mock o INDI).
+    guide_panel_->setOnPulse([this](camera::GuideDirection dir, uint32_t ms) {
+#ifdef PLANETCAP_HAS_INDI
+        if (guide_panel_->origin() == core::GuideOrigin::Indi) {
+            if (indi_guider_) {
+                (void)indi_guider_->pulse(dir, ms);
+            }
+            return;
+        }
+#endif
+        if (mount_guider_) {
+            (void)mount_guider_->pulse(dir, ms);
+        }
+    });
+    guide_panel_->setOnOriginChanged([this](core::GuideOrigin origin) {
+        if (origin == core::GuideOrigin::Indi) {
+            statusBar()->showMessage(
+                QStringLiteral("Origen INDI: conecta la montura en la pestaña Guía"), 4000);
+        }
+    });
+
+    // Perfiles de montura persistentes en AppConfigLocation (QStandardPaths).
+    mount_profiles_ = loadMountProfiles();
+    guide_panel_->setMountProfiles(mount_profiles_);
+    guide_panel_->setOnEditProfiles([this] { editMountProfiles(); });
+    guide_panel_->setOnPark([this] { parkMount(); });
+
+#ifdef PLANETCAP_HAS_INDI
+    indi_server_ = std::make_unique<IndiServerManager>();
+    indi_guider_ = std::make_unique<indi::IndiMountGuider>();
+    guide_panel_->setIndiAvailable(true);
+    guide_panel_->setOnIndiConnect([this](const core::MountProfile& profile) {
+        connectIndi(profile);
+    });
+    guide_panel_->setOnIndiDisconnect([this] { disconnectIndi(); });
+    guide_panel_->setOnIndiServerStart([this](const core::MountProfile& profile) {
+        startIndiServer(profile);
+    });
+    guide_panel_->setOnIndiServerStop([this] { stopIndiServer(); });
+    guide_panel_->setOriginAvailability(is_mock_camera, false, true);
+#else
+    guide_panel_->setIndiAvailable(false);
+    guide_panel_->setOriginAvailability(is_mock_camera, false, false);
+#endif
     adc_panel_->setColorAvailable(camera_.get_pixel_format() == camera::PixelFormat::RGB24);
     const camera::Roi initial_roi = camera_.get_roi();
     guide_panel_->setRoi(initial_roi.width, initial_roi.height);
@@ -269,6 +316,7 @@ MainWindow::~MainWindow() {
         sequence_thread_.request_stop();
         sequence_thread_.join();
     }
+    shutdownIndi();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
@@ -279,6 +327,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         sequence_thread_.request_stop();
         sequence_thread_.join();
     }
+    shutdownIndi();
     QMainWindow::closeEvent(event);
 }
 
@@ -424,6 +473,7 @@ void MainWindow::stopLibreRecording() {
     control_panel_->setRecording(false);
     rec_label_->setText(QStringLiteral("Guardado: %1").arg(recording_path_));
     statusBar()->showMessage(QStringLiteral("Grabación guardada"), 3000);
+    maybeParkOnFinish();
 }
 
 core::CaptureSequence MainWindow::buildSequence() const {
@@ -551,6 +601,7 @@ void MainWindow::onSequencePoll() {
         queue_label_->setText(QStringLiteral("Cola: completada"));
         rec_label_->setText(QStringLiteral("Guardado: %1").arg(QString::fromStdString(last_path)));
         statusBar()->showMessage(QStringLiteral("Secuencia completada"), 5000);
+        maybeParkOnFinish();
     } else if (state == core::SequenceState::Stopped) {
         queue_label_->setText(QStringLiteral("Cola: detenida"));
         statusBar()->showMessage(QStringLiteral("Secuencia detenida"), 5000);
@@ -714,6 +765,188 @@ void MainWindow::onStats(const PreviewController::Stats& stats) {
                              .arg(static_cast<qulonglong>(stats.dropped))
                              .arg(static_cast<qulonglong>(stats.grab_errors))
                              .arg(static_cast<qulonglong>(stats.write_errors)));
+}
+
+void MainWindow::connectIndi(const core::MountProfile& profile) {
+#ifdef PLANETCAP_HAS_INDI
+    if (!indi_guider_) {
+        return;
+    }
+    if (!core::valid_mount_profile(profile)) {
+        guide_panel_->setIndiState(GuidePanel::IndiState::Disconnected,
+                                   QStringLiteral("perfil inválido"));
+        statusBar()->showMessage(QStringLiteral("Perfil INDI inválido"), 4000);
+        return;
+    }
+    const bool started = indi_guider_->connect(
+        profile, [this](indi::IndiMountGuider::ConnectionState state,
+                        const std::string& detail) {
+            IndiUiState ui_state = IndiUiState::Disconnected;
+            switch (state) {
+                case indi::IndiMountGuider::ConnectionState::Connecting:
+                    ui_state = IndiUiState::Connecting;
+                    break;
+                case indi::IndiMountGuider::ConnectionState::Connected:
+                    ui_state = IndiUiState::Connected;
+                    break;
+                case indi::IndiMountGuider::ConnectionState::Disconnected:
+                    ui_state = IndiUiState::Disconnected;
+                    break;
+            }
+            // El callback llega desde el hilo worker (Connected/Disconnected):
+            // se reenvía al hilo GUI antes de tocar widgets.
+            QMetaObject::invokeMethod(
+                this, [this, ui_state, detail] { onIndiStateChanged(ui_state, detail); },
+                Qt::QueuedConnection);
+        });
+    if (!started && indi_guider_->state() == indi::IndiMountGuider::ConnectionState::Disconnected) {
+        guide_panel_->setIndiState(GuidePanel::IndiState::Disconnected,
+                                   QStringLiteral("no se pudo iniciar la conexión"));
+    }
+#else
+    (void)profile;
+    statusBar()->showMessage(QStringLiteral("Binario compilado sin soporte INDI"), 4000);
+#endif
+}
+
+void MainWindow::disconnectIndi() {
+#ifdef PLANETCAP_HAS_INDI
+    if (indi_guider_) {
+        indi_guider_->disconnect();
+    }
+#endif
+    guide_panel_->setIndiState(GuidePanel::IndiState::Disconnected);
+    grab_panel_->setParkAvailable(false);
+}
+
+void MainWindow::onIndiStateChanged(IndiUiState state, const std::string& detail) {
+    const QString detail_text = QString::fromStdString(detail);
+    switch (state) {
+        case IndiUiState::Connecting:
+            guide_panel_->setIndiState(GuidePanel::IndiState::Connecting);
+            break;
+        case IndiUiState::Connected:
+            guide_panel_->setIndiState(GuidePanel::IndiState::Connected);
+            grab_panel_->setParkAvailable(true);
+            statusBar()->showMessage(QStringLiteral("Montura INDI conectada"), 4000);
+            break;
+        case IndiUiState::Disconnected:
+            guide_panel_->setIndiState(GuidePanel::IndiState::Disconnected, detail_text);
+            grab_panel_->setParkAvailable(false);
+            if (!detail.empty()) {
+                statusBar()->showMessage(QStringLiteral("INDI: %1").arg(detail_text), 5000);
+            }
+            break;
+    }
+}
+
+void MainWindow::startIndiServer(const core::MountProfile& profile) {
+#ifdef PLANETCAP_HAS_INDI
+    if (!indi_server_) {
+        return;
+    }
+    QStringList drivers;
+    if (!profile.indi_driver.empty()) {
+        drivers << QString::fromStdString(profile.indi_driver);
+    }
+    QString error;
+    if (!indi_server_->start(drivers, &error)) {
+        guide_panel_->setIndiServerRunning(false);
+        statusBar()->showMessage(error, 6000);
+        return;
+    }
+    guide_panel_->setIndiServerRunning(true);
+    statusBar()->showMessage(
+        QStringLiteral("indiserver iniciado (%1)").arg(drivers.join(QStringLiteral(" "))), 4000);
+#else
+    (void)profile;
+#endif
+}
+
+void MainWindow::stopIndiServer() {
+    bool stopped = false;
+#ifdef PLANETCAP_HAS_INDI
+    if (indi_guider_ && indi_guider_->is_connected()) {
+        disconnectIndi();
+    }
+    if (indi_server_) {
+        stopped = indi_server_->ownsServer();
+        indi_server_->stop();
+    }
+#endif
+    guide_panel_->setIndiServerRunning(false);
+    if (stopped) {
+        statusBar()->showMessage(QStringLiteral("indiserver detenido"), 3000);
+    }
+}
+
+void MainWindow::editMountProfiles() {
+    MountProfileDialog dialog(mount_profiles_, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    mount_profiles_ = dialog.profiles();
+    guide_panel_->setMountProfiles(mount_profiles_);
+    if (!saveMountProfiles(mount_profiles_)) {
+        statusBar()->showMessage(
+            QStringLiteral("No se pudieron guardar los perfiles INDI en disco"), 5000);
+    } else {
+        statusBar()->showMessage(QStringLiteral("Perfiles INDI guardados"), 3000);
+    }
+}
+
+void MainWindow::parkMount() {
+#ifdef PLANETCAP_HAS_INDI
+    if (!indi_guider_ || !indi_guider_->is_connected()) {
+        statusBar()->showMessage(QStringLiteral("Aparcar: no hay montura INDI conectada"), 4000);
+        return;
+    }
+    if (indi_guider_->park()) {
+        statusBar()->showMessage(QStringLiteral("Aparcando montura (INDI Park)…"), 4000);
+    } else {
+        statusBar()->showMessage(QStringLiteral("No se pudo enviar TELESCOPE_PARK"), 4000);
+    }
+#else
+    statusBar()->showMessage(QStringLiteral("Binario compilado sin soporte INDI"), 4000);
+#endif
+}
+
+void MainWindow::maybeParkOnFinish() {
+    if (!grab_panel_->parkOnFinish()) {
+        return;
+    }
+#ifdef PLANETCAP_HAS_INDI
+    if (!indi_guider_ || !indi_guider_->is_connected()) {
+        statusBar()->showMessage(
+            QStringLiteral("Aparcar al terminar omitido: sin montura INDI conectada"), 4000);
+        return;
+    }
+    if (indi_guider_->park()) {
+        statusBar()->showMessage(QStringLiteral("Aparcando montura (INDI Park)…"), 4000);
+    }
+#endif
+}
+
+void MainWindow::shutdownIndi() {
+#ifdef PLANETCAP_HAS_INDI
+    if (indi_guider_) {
+        indi_guider_->disconnect();
+    }
+    if (indi_server_) {
+        indi_server_->stop();
+    }
+#endif
+    if (guide_panel_ != nullptr) {
+        guide_panel_->setIndiServerRunning(false);
+#ifdef PLANETCAP_HAS_INDI
+        if (indi_guider_) {
+            guide_panel_->setIndiState(GuidePanel::IndiState::Disconnected);
+        }
+#endif
+    }
+    if (grab_panel_ != nullptr) {
+        grab_panel_->setParkAvailable(false);
+    }
 }
 
 } // namespace planetcap::ui

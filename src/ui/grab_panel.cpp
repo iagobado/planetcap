@@ -140,9 +140,9 @@ GrabPanel::GrabPanel(QWidget* parent) : QWidget(parent) {
     park_check_->setEnabled(false);
     park_check_->setAccessibleName(QStringLiteral("Aparcar montura al terminar"));
     park_check_->setAccessibleDescription(QStringLiteral(
-        "Activa el aparcado de la montura vía INDI al finalizar; se habilitará en la Fase 3/4 con hardware real"));
+        "Aparca la montura vía INDI (TELESCOPE_PARK) al terminar la grabación o secuencia; requiere conexión INDI"));
     park_check_->setToolTip(
-        QStringLiteral("Se activará en la Fase 3/4 con hardware real (INDI Park)"));
+        QStringLiteral("Requiere una montura INDI conectada en la pestaña Guía"));
     form->addRow(park_check_);
 
     layout->addLayout(form);
@@ -197,6 +197,18 @@ int GrabPanel::videoCount() const {
 
 int GrabPanel::pauseSeconds() const {
     return pause_spin_->value();
+}
+
+void GrabPanel::setParkAvailable(bool available) {
+    park_check_->setEnabled(available);
+    park_check_->setToolTip(available
+                                ? QStringLiteral("Aparca la montura vía INDI (TELESCOPE_PARK) al "
+                                                 "terminar la grabación o secuencia")
+                                : QStringLiteral("Requiere una montura INDI conectada en la pestaña Guía"));
+}
+
+bool GrabPanel::parkOnFinish() const noexcept {
+    return park_check_->isEnabled() && park_check_->isChecked();
 }
 
 void GrabPanel::setBusy(bool busy) {

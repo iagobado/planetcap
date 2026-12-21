@@ -1,6 +1,6 @@
 find_package(GTest REQUIRED)
 
-add_executable(planetcap_tests
+set(PLANETCAP_TEST_SOURCES
     test_ring_buffer.cpp
     test_mock_camera.cpp
     test_ser_writer.cpp
@@ -12,9 +12,18 @@ add_executable(planetcap_tests
     test_guider.cpp
     test_capture_engine.cpp
     test_sequence.cpp
+    test_mount_profile.cpp
 )
+if(PLANETCAP_HAS_INDI)
+    list(APPEND PLANETCAP_TEST_SOURCES test_indi_mount_guider.cpp)
+endif()
+
+add_executable(planetcap_tests ${PLANETCAP_TEST_SOURCES})
 target_compile_options(planetcap_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(planetcap_tests PRIVATE planetcap_core GTest::gtest_main)
+if(PLANETCAP_HAS_INDI)
+    target_link_libraries(planetcap_tests PRIVATE planetcap_indi)
+endif()
 
 include(GoogleTest)
 gtest_discover_tests(planetcap_tests)

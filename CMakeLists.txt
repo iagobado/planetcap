@@ -12,6 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 add_library(planetcap_core
     # Añade aquí tus .cpp de core, camera y guiding
     src/core/dummy.cpp
+    src/core/mount_profile.cpp
 )
 
 target_include_directories(planetcap_core PUBLIC include)
@@ -19,6 +20,34 @@ target_compile_options(planetcap_core PRIVATE -Wall -Wextra -Wpedantic)
 
 find_package(Threads REQUIRED)
 target_link_libraries(planetcap_core PUBLIC Threads::Threads)
+
+# Soporte INDI opcional (libindi): se detecta vía pkg-config para cabeceras y
+# versión, pero el enlace se hace explícito con libindiclient porque el
+# libindi.pc de Debian 12 (libindi 2.0.3) no declara -lindiclient en Libs.
+option(PLANETCAP_WITH_INDI "Compilar soporte INDI (libindi) si está disponible" ON)
+set(PLANETCAP_HAS_INDI OFF)
+if(PLANETCAP_WITH_INDI)
+    find_package(PkgConfig QUIET)
+    if(PkgConfig_FOUND)
+        pkg_check_modules(INDI_PC QUIET libindi)
+    endif()
+    find_library(INDI_CLIENT_LIBRARY NAMES indiclient)
+    if(INDI_PC_FOUND AND INDI_CLIENT_LIBRARY)
+        set(PLANETCAP_HAS_INDI ON)
+    endif()
+endif()
+
+if(PLANETCAP_HAS_INDI)
+    add_library(planetcap_indi STATIC
+        src/indi/indi_mount_guider.cpp
+    )
+    target_include_directories(planetcap_indi PUBLIC src/indi ${INDI_PC_INCLUDE_DIRS})
+    target_compile_options(planetcap_indi PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(planetcap_indi PUBLIC planetcap_core PRIVATE ${INDI_CLIENT_LIBRARY})
+    message(STATUS "PlanetCap: soporte INDI habilitado (libindi ${INDI_PC_VERSION})")
+else()
+    message(STATUS "PlanetCap: soporte INDI omitido (libindi no encontrado o PLANETCAP_WITH_INDI=OFF)")
+endif()
 
 # Ejecutable principal (UI Qt: preview OpenGL + paneles). Se omite si Qt5 no
 # está disponible o si PLANETCAP_BUILD_UI=OFF, para no romper builds de core.
@@ -48,6 +77,9 @@ if(PLANETCAP_UI_FOUND)
         src/ui/adc_indicator.cpp
         src/ui/adc_panel.cpp
         src/ui/guide_panel.cpp
+        src/ui/indi_server_manager.cpp
+        src/ui/mount_profile_dialog.cpp
+        src/ui/mount_profile_store.cpp
         src/ui/main_window.cpp
         src/ui/theme_manager.cpp
         ${PLANETCAP_UI_RESOURCES}
@@ -55,6 +87,11 @@ if(PLANETCAP_UI_FOUND)
     target_include_directories(planetcap PRIVATE src/ui)
     target_compile_options(planetcap PRIVATE -Wall -Wextra -Wpedantic)
     target_link_libraries(planetcap PRIVATE planetcap_core Qt5::Widgets Qt5::Gui)
+    if(PLANETCAP_HAS_INDI)
+        target_compile_definitions(planetcap PRIVATE PLANETCAP_HAS_INDI=1)
+        target_include_directories(planetcap PRIVATE src/indi)
+        target_link_libraries(planetcap PRIVATE planetcap_indi)
+    endif()
 else()
     message(STATUS "PlanetCap: UI Qt omitida (PLANETCAP_BUILD_UI=${PLANETCAP_BUILD_UI}, Qt5_FOUND=${Qt5_FOUND})")
 endif()
