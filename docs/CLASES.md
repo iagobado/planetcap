@@ -55,6 +55,31 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Precondiciones:** `width, height >= 3` y span con `width*height` (Mono8) o `width*height*2` (Mono16) bytes; si no, o si el frame es plano, devuelve `0.0`.
 - **Notas:** *allocation-free* (acumula en `uint64_t`), función pura/thread-safe; sin Qt/OpenGL. La UI de preview solo usa Mono8 (limitación MVP), pero la utilidad Mono16 queda lista y testeada.
 
+### `Centroid` (struct) + `compute_centroid_mono8` / `compute_centroid_mono16` (funciones)
+- **Ruta:** `include/planetcap/core/centroid.hpp` (header-only, inline)
+- **Propósito:** centro de masa de una mancha brillante (planeta) en píxeles (`x` derecha, `y` abajo): `Centroid { double x, y; uint64_t pixels; double total_intensity; }`. Pondera por el exceso de intensidad `(v − umbral)` de los píxeles que superan estrictamente el umbral.
+- **Umbral:** `threshold == 0` ⇒ automático `media + 2.5·σ` sobre toda la imagen (dos pasadas, determinista); `threshold > 0` ⇒ fijo. Mono16 asume little-endian.
+- **Precondiciones/salida:** devuelve `std::nullopt` si no hay píxeles sobre el umbral, si hay menos de `min_pixels` (por defecto 4, evita confundir píxel caliente/ruido con señal) o si el span es corto.
+- **Notas:** *allocation-free* (varias pasadas sin buffers temporales), función pura/thread-safe; sin Qt/OpenGL.
+
+### `GuideVector`, `GuiderConfig`, `CalibrationMeasurement`, `GuiderCalibration`, `GuideCorrection` (structs) + `GuideOrigin` (enum)
+- **Ruta:** `include/planetcap/core/guider.hpp` (header-only, inline)
+- **Propósito:** tipos y matemática del guiado planetario por centroide.
+  - `GuideVector { double x, y; }` (px o px/s).
+  - `GuideOrigin { Disabled, Mock, St4, Indi }`.
+  - `GuiderConfig { aggressiveness_percent=100, dead_zone_px=0.5, max_pulse_ms=500, min_pulse_ms=10, pulse_interval_ms=1000, manual_pulse_ms=200 }`.
+  - `CalibrationMeasurement` (desplazamientos E/O/N/S + duración de pulso de cada uno).
+  - `GuiderCalibration { valid, ra_rate_px_s, dec_rate_px_s, ra_dir, dec_dir, angle_deg }`.
+  - `GuideCorrection { int32_t ra_ms, dec_ms }` (`ra_ms > 0` ⇒ Este, `< 0` ⇒ Oeste; `dec_ms > 0` ⇒ Norte, `< 0` ⇒ Sur).
+- **Funciones:** `calibrate_guider(measurement) -> std::optional<GuiderCalibration>` (media simétrica `(E−O)/2` y `(N−S)/2`; `std::nullopt` si alguna duración es 0 o un eje no responde), `compute_guide_correction(err_x, err_y, cal, cfg)` (zona muerta sobre `hypot(err)`, proyección en ejes calibrados, corrección opuesta al error escalada por agresividad, clamp a `max_pulse_ms` y descarte por `min_pulse_ms`), `compute_guide_correction_fallback(err_x, err_y, cfg)` (pulso `manual_pulse_ms` sobre el eje dominante sin calibrar).
+- **Notas:** *allocation-free*, funciones puras/thread-safe.
+
+### `IMountGuider` (interfaz)
+- **Ruta:** `include/planetcap/core/mount_guider.hpp`
+- **Propósito:** abstracción del control de montura para guiado (ST4 vía SDK de cámara, INDI PulseGuide, o montura simulada), reutilizando `camera::GuideDirection`.
+- **API:** `origin() -> GuideOrigin`, `pulse(GuideDirection, uint32_t duration_ms) -> bool`.
+- **Notas:** mantiene el hardware real fuera del core/UI; permite testear el guiado contra `MockMountGuider` en CI.
+
 ### `PixelFormatSpec` (struct) + `pixel_format_spec` (función)
 - **Ruta:** `include/planetcap/core/sequence.hpp`
 - **Propósito:** mapear `camera::PixelFormat` a los parámetros que necesita el escritor SER (`bytes_per_pixel`, `pixel_depth_bits`, `SerColorId`).
@@ -94,9 +119,16 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 ### `MockCamera`
 - **Ruta:** `include/planetcap/camera/mock_camera.hpp`
 - **Propósito:** cámara virtual para tests/UI; genera un disco planetario oscilante en Mono8 (640×480 por defecto).
-- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`; `set_blur_radius(uint32_t)`/`get_blur_radius()` para **desenfoque simulado** (0 = borde duro original; >0 = borde radial suave de esa anchura en px) usado por el slider de la pestaña Foco.
-- **Concurrencia:** `blur_radius_` es `std::atomic<uint32_t>` (`memory_order_relaxed`): la UI lo cambia mientras el hilo de captura ejecuta `grab_frame` (el radio se lee una vez por frame).
+- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`; `set_blur_radius(uint32_t)`/`get_blur_radius()` para **desenfoque simulado** (0 = borde duro original; >0 = borde radial suave de esa anchura en px) usado por el slider de la pestaña Foco; `set_center_offset(dx,dy)`/`nudge_center(dx,dy)`/`center_offset_x()/y()` para **desplazar el disco** (simula deriva y pulsos de guiado; por defecto `(0,0)`); `set_drift_enabled(bool)`/`drift_enabled()` para **congelar la oscilación** simulada (por defecto `true`; el panel Guía la congela durante calibración/auto-guiado).
+- **Concurrencia:** `blur_radius_` (`std::atomic<uint32_t>`), `offset_x_`/`offset_y_` (`std::atomic<int32_t>`) y `drift_enabled_` (`std::atomic<bool>`) en `memory_order_relaxed`: la UI los cambia mientras el hilo de captura ejecuta `grab_frame` (se leen una vez por frame).
 - **Memoria:** sin *allocations* en `grab_frame` (el desenfoque se dibuja con borde suave, sin buffers temporales).
+
+### `MockMountGuider`
+- **Ruta:** `include/planetcap/camera/mock_mount_guider.hpp`
+- **Propósito:** implementación simulada de `core::IMountGuider` que traduce cada pulso en un desplazamiento del disco de `MockCamera` (`rate_px_s` px/s, `angle_deg` de rotación de la cámara; por defecto 10 px/s y 0°).
+- **Convención (y hacia abajo):** Este = `(+cos θ, +sin θ)`, Oeste = −Este, Norte = `(+sin θ, −cos θ)`, Sur = −Norte; `θ=0` ⇒ Este = `+x`, Norte = `−y` (arriba).
+- **API:** `origin() == GuideOrigin::Mock`, `pulse(direction, duration_ms)` → `nudge_center(round(rate·t·dir))`; `rate_px_s()`, `angle_deg()`.
+- **Concurrencia:** no *thread-safe* por sí misma (se usa desde el hilo GUI); el desplazamiento se aplica con átomicos de `MockCamera` (seguro frente al hilo de captura).
 
 ## Módulo `ui` (`src/ui/`) — Fase 2 (Bloques 2.0/2.1)
 
@@ -118,9 +150,9 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `PreviewController`
 - **Ruta:** `src/ui/preview_controller.hpp/.cpp`
-- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma y **métrica de nitidez**, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
-- **API:** `start()`, `stop()`, `snapshot()` → `QString`; constructor con callbacks `std::function<void(const Stats&)> on_stats` y `std::function<void(double)> on_focus`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
-- **Memoria:** buffer `frame_` pre-dimensionado y `bins_` de 256 → *allocation-free* por tick; la métrica de nitidez se calcula sobre el mismo span Mono8 (fuera del hilo de captura). Hilo GUI.
+- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma, **métrica de nitidez** y **centroide** del planeta, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
+- **API:** `start()`, `stop()`, `snapshot()` → `QString`; constructor con callbacks `std::function<void(const Stats&)> on_stats`, `std::function<void(double)> on_focus` y `std::function<void(const std::optional<core::Centroid>&)> on_centroid`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
+- **Memoria:** buffer `frame_` pre-dimensionado y `bins_` de 256 → *allocation-free* por tick; nitidez y centroide se calculan sobre el mismo span Mono8 (fuera del hilo de captura). Hilo GUI.
 
 ### `HistogramWidget`
 - **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
@@ -134,7 +166,7 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Propósito:** panel de control de cámara: ganancia y exposición en vivo sobre `ICamera` mediante **slider + `QSpinBox` sincronizados**, ROI/formato informativos, botones Rec/Stop y Snapshot.
 - **API:** `setRecording(bool)`, `setRoiLabel(const camera::Roi&)`, `setOnRecord/Stop/Snapshot(std::function<void()>)`. Hilo GUI.
 - **Controles:** ganancia con slider lineal `-1000..1000`; exposición con slider **logarítmico** `0..600` mapeado a `1..1_000_000 µs` (`sliderToExposureUs`/`exposureUsToSlider`). La sincronización slider ⇄ spinbox usa `QSignalBlocker` para evitar bucles de feedback y llamadas duplicadas a `ICamera`.
-- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` en controles clave, `setTabOrder` lógico (slider ganancia → spinbox ganancia → slider exposición → spinbox exposición → Rec → Snapshot) y mnemónicos (`&Ganancia`, `&Exposición`, `&Snapshot PNG`).
+- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` en controles clave, `setTabOrder` lógico (slider ganancia → spinbox ganancia → slider exposición → spinbox exposición → Rec → Snapshot) y mnemónicos (`&Ganancia`, `&Exposición`, `&Snapshot PNG`). Expone `firstFocusWidget()`/`lastFocusWidget()` (→ `gain_slider_` / `snapshot_button_`) para que `MainWindow` encadene el foco con la barra de pestañas del panel derecho.
 - **ROI:** la etiqueta es informativa y se actualiza con `setRoiLabel()` cuando `MainWindow` aplica un ROI (selección en el preview o botón "ROI Máx"). El cambio real del ROI lo realiza `MainWindow` deteniendo/reiniciando la captura.
 
 ### `GrabPanel`
@@ -156,17 +188,28 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **API:** `addSample(double)` (actualiza etiquetas, pico y gráfica), `reset()`, `setTheme(Theme)`, `showBlurSlider(bool, uint32_t)`, `setOnBlurChanged(std::function<void(uint32_t)>)`.
 - **Accesibilidad:** `setAccessibleName`/`setToolTip` en etiquetas, botón, slider y gráfica; `setTabOrder` Reset → slider. Hilo GUI; `addSample()` no reserva memoria.
 
+### `GuidePanel`
+- **Ruta:** `src/ui/guide_panel.hpp/.cpp`
+- **Propósito:** pestaña **Guía** del panel derecho: calibración automática E/O/N/S y auto-guiado planetario por centroide, más pulsos manuales N/S/E/O. Todo el estado de UI/tiempos vive en el hilo GUI (sin `Q_OBJECT`/moc).
+- **Controles:** combo de origen (`QComboBox` con `QStandardItemModel`: Mock activo; ST4/INDI deshabilitados con tooltip "Fase 3/4"; Desactivado), botón **Calibrar**, botón checkable **Activar auto-guiado**, etiquetas de calibración (`RA x px/s · DEC y px/s · θ z°`) y estado (`Error: X px · Último pulso: Y ms`), cruz manual **N/S/E/O**, botón **Aparcar** deshabilitado (Fase 3/4), y 5 parámetros (`Agresividad %`, `Zona muerta px`, `Pulso máximo ms`, `Intervalo ms`, `Pulso manual ms`).
+- **Calibración:** máquina de estados con `QTimer` (120 ms, 3 ticks de asentamiento): fija la línea base con la deriva ya congelada, lanza E→mide, O→mide, N→mide, S→mide sobre el centroide recibido y llama a `core::calibrate_guider()`.
+- **Auto-guiado:** `QTimer` cada `pulse_interval_ms`; error = centroide − centro del ROI; `compute_guide_correction()` (calibrado) o `compute_guide_correction_fallback()`; emite pulsos por `on_pulse_`.
+- **API:** `setTheme(Theme)`, `addCentroid(const std::optional<core::Centroid>&)` (allocation-free), `setRoi(w,h)`, `setOnPulse(std::function<void(camera::GuideDirection,uint32_t)>)`, `setOnOriginChanged(...)`, `setOnDriftEnabled(std::function<void(bool)>)`, `setOriginAvailability(mock,st4,indi)`, `shutdown()`.
+- **Cierre/aborto:** cambiar el origen a Desactivado o llamar a `shutdown()` (en `closeEvent`/`~MainWindow`) aborta la calibración, detiene los timers y descongela la deriva.
+- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip`, `setTabOrder` lógico (incluye `park_button_` entre la cruz N/S/E/O y "Agresividad"; deshabilitado en Fase 3/4, por lo que Tab lo salta correctamente hasta que se habilite) y mnemónicos en las etiquetas. Atajos **Shift+flechas** (↑/↓/→/← = N/S/E/O) con `QShortcut` en contexto `Qt::WidgetWithChildrenShortcut` (solo con foco dentro de la pestaña y origen Mock), documentados en los tooltips; los botones enfocados se activan con Espacio/Intro.
+
 ### `MainWindow`
 - **Ruta:** `src/ui/main_window.hpp/.cpp`
 - **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + `QTabWidget` (pestaña **Grab** bajo el histograma) + barra de estado con el progreso de la cola de captura.
 - **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`; `~MainWindow()` y `closeEvent()` para cierre seguro.
-- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget`, `PreviewWidget` y `FocusPanel`.
-- **Pestaña Foco:** `QTabWidget` aloja `GrabPanel` ("Grab") y `FocusPanel` ("Foco"). El foco se alimenta del callback `on_focus` de `PreviewController` → `FocusPanel::addSample()`. Si la cámara es una `MockCamera` (`dynamic_cast`, acotado a simulación), se muestra su slider de desenfoque y se conecta a `MockCamera::set_blur_radius()`.
+- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget`, `PreviewWidget`, `FocusPanel` y `GuidePanel`.
+- **Pestañas:** el `QTabWidget` aloja `GrabPanel` ("Grab"), `FocusPanel` ("Foco") y `GuidePanel` ("Guía"). El foco se alimenta del callback `on_focus` de `PreviewController` → `FocusPanel::addSample()`; el centroide, de `on_centroid` → `GuidePanel::addCentroid()`. Si la cámara es una `MockCamera` (`dynamic_cast`, acotado a simulación), se muestra su slider de desenfoque (`set_blur_radius`), se crea un `MockMountGuider` (dueño: `std::unique_ptr<camera::MockMountGuider> mount_guider_`) y se conectan `GuidePanel::setOnPulse` → `MockMountGuider::pulse` y `setOnDriftEnabled` → `MockCamera::set_drift_enabled`; el nuevo ROI se comunica al panel con `GuidePanel::setRoi()`.
 - **Controles de preview:** en la `QToolBar` superior, botones exclusivos `Fit`/`100%`/`200%` (`QButtonGroup` → `PreviewWidget::setZoomMode`), botón checkable `Retícula` (`setReticleVisible`) y botón `ROI Máx` (`applyFullRoi`); orden de tabulación encadenado tras el conmutador de tema.
+- **Orden de foco del panel derecho:** encadena `ControlPanel::lastFocusWidget()` (Snapshot PNG) → `tabs->tabBar()` con `QWidget::setTabOrder`; el `QTabWidget` enlaza internamente la barra de pestañas con el contenido de la pestaña activa (Tab baja a los controles interiores y, agotada la página, vuelve a la barra). Los controles deshabilitados (límite/secuencia en modo Libre, casilla de aparcado, botón Aparcar) se omiten correctamente en la navegación.
 - **ROI seguro:** `applyRoi(x,y,w,h)` traduce coordenadas locales del frame a absolutas sumando el offset del ROI actual, redondea `x,y,w,h` a múltiplos de 2 (sensores Bayer), valida contra `CameraInfo::max_width/max_height` y aplica el cambio con `engine_.stop()` → `camera_.set_roi()` → `engine_.start()` (evita la data race de `set_roi` frente a `grab_frame`). `applyFullRoi()` restablece el ROI completo del sensor. Durante grabación/secuencia el cambio se rechaza con un mensaje en la barra de estado.
 - **Rec/Stop (`ActiveCapture { None, Libre, Sequence }`):** en modo **Libre** hace `stop()` → crea la carpeta y abre `SerWriter` → `set_writer()` → `start()` sobre la ruta automática `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_000.ser`. En modo **Único/Secuencia** construye una `CaptureSequence` (`buildSequence()`), la valida y la ejecuta en un `core::SequenceRunner` sobre un `std::jthread`; el preview se reanuda al terminar (`camera.start_capture()` + `engine.start()` con `NullWriter`).
 - **Cola/secuencia:** `QTimer` (~200 ms) → `onSequencePoll()` actualiza la barra de estado (`Cola: i/total (mm:ss)`), une el hilo y restaura el preview al completar/detener/fallar. `stopSequence()` señaliza `request_stop()`; `closeEvent()`/`~MainWindow()` hacen `request_stop()` + `join()` para no cortar a medias el SER. `runner_` se declara antes que `sequence_thread_` (el `jthread` se une antes de liberar el runner).
-- **Atajos:** `QShortcut` de ventana — **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`.
+- **Atajos:** **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`. Se gestionan con un `eventFilter` instalado sobre `qApp` (`MainWindow::eventFilter`, no `QShortcut`) que solo actúa cuando `QApplication::activeWindow() == this` y el foco no está en un control interactivo (`hasInteractiveFocus()`: `QAbstractButton`, `QLineEdit`, `QAbstractSpinBox`, `QComboBox`, `QSlider`, `QTabBar`, `QAbstractItemView`) e ignora la autorepetición; así, p. ej., con foco en un botón N/S/E/O, **Espacio** pulsa el botón y no inicia/para la grabación.
 - **Estado:** etiquetas FPS/ring/dropped/errores; `queue_label_` persistente en la `QStatusBar`. Mientras hay captura activa deshabilita `GrabPanel`.
 - **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI para la UI; el `SequenceRunner` corre en su `std::jthread`.
 
@@ -181,6 +224,8 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - `test_preview_buffer.cpp` → `PreviewBufferTest` (`PreviewBuffer`, incl. estrés sin *tearing*).
 - `test_histogram.cpp` → `HistogramTest` (`compute_histogram_mono8`).
 - `test_focus_metric.cpp` → `FocusMetricTest` (`compute_focus_metric_mono8/mono16`: vacío/plano, desenfoque, independencia de tamaño, Mono16).
+- `test_centroid.cpp` → `CentroidTest` (`compute_centroid_mono8/mono16`: vacío/plano, disco en coordenadas conocidas, ruido de fondo con umbral automático/fijo, `min_pixels`, Mono16).
+- `test_guider.cpp` → `GuiderTest` + `MockMountGuiderTest` (calibración con cámara rotada, calibración inválida, zona muerta, signos y agresividad, clamp, pulso mínimo, fallback, pulsos de `MockMountGuider`, desplazamiento del disco y calibración+corrección end-to-end).
 - `test_capture_engine.cpp` → `CaptureEngineTest` (`CaptureEngine`, incl. swap de writer y preview).
 - `ui_smoke` (ctest) → `planetcap --smoke` headless (`QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1`).
 - `ui_smoke_nightred` (ctest) → `planetcap --smoke --theme nightred` (valida la carga del QSS rojo embebido en recursos).

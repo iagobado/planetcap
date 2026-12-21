@@ -39,6 +39,12 @@ public:
     // Actualiza la etiqueta informativa del ROI con el ROI vigente.
     void setRoiLabel(const camera::Roi& roi);
 
+    // Extremos del orden de tabulación interno del panel. MainWindow los usa
+    // para encadenar el foco con la barra de pestañas del panel derecho
+    // (Snapshot PNG -> pestañas). Devuelven nullptr solo antes de construir.
+    [[nodiscard]] QWidget* firstFocusWidget() const noexcept;
+    [[nodiscard]] QWidget* lastFocusWidget() const noexcept;
+
     void setOnRecord(std::function<void()> cb) { on_record_ = std::move(cb); }
     void setOnStop(std::function<void()> cb) { on_stop_ = std::move(cb); }
     void setOnSnapshot(std::function<void()> cb) { on_snapshot_ = std::move(cb); }
@@ -56,6 +62,7 @@ private:
     QSpinBox* exposure_spin_{nullptr};
     QLabel* roi_label_{nullptr};
     QPushButton* rec_button_{nullptr};
+    QPushButton* snapshot_button_{nullptr};
     bool recording_{false};
 
     std::function<void()> on_record_;

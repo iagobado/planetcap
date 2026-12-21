@@ -62,7 +62,7 @@ QPushButton#recButton:hover {
     background-color: #c81030;
 }
 
-QSpinBox {
+QAbstractSpinBox {
     background-color: #1e1e1e;
     color: #e0e0e0;
     border: 1px solid #3a1d22;
@@ -83,11 +83,11 @@ QPushButton:focus {
     border: 2px solid #ff6060;
 }
 
-QSpinBox:hover {
+QAbstractSpinBox:hover {
     border: 1px solid #6a6a7a;
 }
 
-QSpinBox:focus {
+QAbstractSpinBox:focus {
     border: 2px solid #ff6060;
 }
 

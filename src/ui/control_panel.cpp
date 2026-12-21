@@ -174,12 +174,12 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
         }
     });
 
-    auto* snapshot_button = new QPushButton(QStringLiteral("&Snapshot PNG"), this);
-    snapshot_button->setAccessibleName(QStringLiteral("Instantánea PNG"));
-    snapshot_button->setAccessibleDescription(
+    snapshot_button_ = new QPushButton(QStringLiteral("&Snapshot PNG"), this);
+    snapshot_button_->setAccessibleName(QStringLiteral("Instantánea PNG"));
+    snapshot_button_->setAccessibleDescription(
         QStringLiteral("Guarda el último frame renderizado como imagen PNG"));
-    snapshot_button->setToolTip(QStringLiteral("Guardar snapshot PNG (tecla S)"));
-    connect(snapshot_button, &QPushButton::clicked, this, [this] {
+    snapshot_button_->setToolTip(QStringLiteral("Guardar snapshot PNG (tecla S)"));
+    connect(snapshot_button_, &QPushButton::clicked, this, [this] {
         if (on_snapshot_) {
             on_snapshot_();
         }
@@ -188,7 +188,7 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(group);
     layout->addWidget(rec_button_);
-    layout->addWidget(snapshot_button);
+    layout->addWidget(snapshot_button_);
     layout->addStretch(0);
 
     // Orden lógico de tabulación dentro del panel.
@@ -196,7 +196,15 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
     QWidget::setTabOrder(gain_spin_, exposure_slider_);
     QWidget::setTabOrder(exposure_slider_, exposure_spin_);
     QWidget::setTabOrder(exposure_spin_, rec_button_);
-    QWidget::setTabOrder(rec_button_, snapshot_button);
+    QWidget::setTabOrder(rec_button_, snapshot_button_);
+}
+
+QWidget* ControlPanel::firstFocusWidget() const noexcept {
+    return gain_slider_;
+}
+
+QWidget* ControlPanel::lastFocusWidget() const noexcept {
+    return snapshot_button_;
 }
 
 void ControlPanel::setRecording(bool recording) {

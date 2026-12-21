@@ -18,6 +18,7 @@
 
 class QButtonGroup;
 class QCloseEvent;
+class QEvent;
 class QLabel;
 class QPushButton;
 class QToolButton;
@@ -27,12 +28,17 @@ class CaptureSequence;
 class SequenceRunner;
 } // namespace planetcap::core
 
+namespace planetcap::camera {
+class MockMountGuider;
+} // namespace planetcap::camera
+
 namespace planetcap::ui {
 
 class PreviewWidget;
 class HistogramWidget;
 class GrabPanel;
 class FocusPanel;
+class GuidePanel;
 
 // Ventana principal de PlanetCap (MVP): preview OpenGL central + panel de
 // control, histograma acotado y pestaña "Grab" (grabación libre / secuencias),
@@ -62,6 +68,10 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    // Filtro de teclado a nivel de aplicación: gestiona los atajos globales
+    // Espacio/R/S/T solo cuando el foco no está en un control interactivo (ver
+    // hasInteractiveFocus). Se instala sobre qApp en el constructor.
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     enum class ActiveCapture { None, Libre, Sequence };
@@ -85,6 +95,11 @@ private:
     // Vuelve al ROI completo del sensor (acción "ROI Máx").
     void applyFullRoi();
 
+    // True si el widget con foco es un control que debe recibir la tecla
+    // (botón, campo de texto, spin box, combo, slider, barra de pestañas o
+    // vista de items) en vez de disparar un atajo global.
+    [[nodiscard]] bool hasInteractiveFocus() const;
+
     [[nodiscard]] core::CaptureSequence buildSequence() const;
     [[nodiscard]] static QString formatElapsed(uint32_t elapsed_ms);
 
@@ -101,6 +116,7 @@ private:
     ControlPanel* control_panel_{nullptr};
     GrabPanel* grab_panel_{nullptr};
     FocusPanel* focus_panel_{nullptr};
+    GuidePanel* guide_panel_{nullptr};
     QPushButton* theme_button_{nullptr};
     QButtonGroup* zoom_group_{nullptr};
     QToolButton* zoom_fit_button_{nullptr};
@@ -114,6 +130,10 @@ private:
     QLabel* rec_label_{nullptr};
     QLabel* queue_label_{nullptr};
     PreviewController* controller_{nullptr};
+
+    // Montura simulada (solo con MockCamera). Se destruye antes que la cámara
+    // (que es externa y vive más que MainWindow).
+    std::unique_ptr<camera::MockMountGuider> mount_guider_;
 
     // runner_ se declara ANTES que sequence_thread_ para que, al destruirse
     // MainWindow, el jthread se una (request_stop + join en ~jthread) antes de

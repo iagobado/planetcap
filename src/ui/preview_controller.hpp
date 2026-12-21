@@ -1,6 +1,7 @@
 #pragma once
 
 #include "planetcap/core/capture_engine.hpp"
+#include "planetcap/core/centroid.hpp"
 #include "planetcap/core/preview_buffer.hpp"
 #include "planetcap/core/ring_buffer.hpp"
 
@@ -12,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace planetcap::ui {
@@ -23,12 +25,15 @@ class HistogramWidget;
 //
 // Es el único lector del PreviewBuffer: en cada tick (~30 Hz) intenta leer el
 // último frame publicado por el consumidor del CaptureEngine, calcula su
-// histograma y la métrica de nitidez (ambos allocation-free), lo sube al
-// PreviewWidget y recalcula métricas (FPS de captura vs. render, % de uso del
-// ring, dropped y errores). La nitidez se entrega por `on_focus`.
+// histograma, la métrica de nitidez y el centroide del planeta (todos
+// allocation-free), lo sube al PreviewWidget y recalcula métricas (FPS de
+// captura vs. render, % de uso del ring, dropped y errores). La nitidez se
+// entrega por `on_focus` y el centroide (o std::nullopt si no hay señal) por
+// `on_centroid`.
 //
 // La copia del frame (try_read) y la subida a GPU ocurren fuera del hot path
-// de captura; el hilo productor nunca se bloquea con esta clase.
+// de captura; el hilo productor nunca se bloquea con esta clase. Sigue siendo
+// el único lector del PreviewBuffer (SPSC).
 //
 // Thread-safety: debe usarse solo desde el hilo GUI. Internamente usa un
 // QTimer miembro y llama a on_stats cada ~250 ms.
@@ -53,7 +58,8 @@ public:
                       PreviewWidget& preview_widget,
                       HistogramWidget& histogram_widget,
                       std::function<void(const Stats&)> on_stats,
-                      std::function<void(double)> on_focus);
+                      std::function<void(double)> on_focus,
+                      std::function<void(const std::optional<core::Centroid>&)> on_centroid);
 
     ~PreviewController();
 
@@ -77,6 +83,7 @@ private:
     HistogramWidget& histogram_widget_;
     std::function<void(const Stats&)> on_stats_;
     std::function<void(double)> on_focus_;
+    std::function<void(const std::optional<core::Centroid>&)> on_centroid_;
 
     QTimer timer_;
     std::vector<uint8_t> frame_;

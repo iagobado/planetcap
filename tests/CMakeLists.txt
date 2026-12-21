@@ -8,6 +8,8 @@ add_executable(planetcap_tests
     test_preview_buffer.cpp
     test_histogram.cpp
     test_focus_metric.cpp
+    test_centroid.cpp
+    test_guider.cpp
     test_capture_engine.cpp
     test_sequence.cpp
 )

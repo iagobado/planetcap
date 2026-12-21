@@ -2,22 +2,32 @@
 
 #include "focus_panel.hpp"
 #include "grab_panel.hpp"
+#include "guide_panel.hpp"
 #include "histogram_widget.hpp"
 #include "preview_widget.hpp"
 
 #include "planetcap/camera/mock_camera.hpp"
+#include "planetcap/camera/mock_mount_guider.hpp"
 #include "planetcap/core/capture_paths.hpp"
 #include "planetcap/core/sequence.hpp"
 #include "planetcap/core/sequence_runner.hpp"
 
+#include <QAbstractButton>
+#include <QAbstractItemView>
+#include <QAbstractSpinBox>
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCloseEvent>
-#include <QKeySequence>
+#include <QComboBox>
+#include <QEvent>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QPushButton>
-#include <QShortcut>
+#include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QToolBar>
 #include <QToolButton>
@@ -29,6 +39,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <system_error>
@@ -72,20 +83,44 @@ MainWindow::MainWindow(camera::ICamera& camera,
 
     grab_panel_ = new GrabPanel(right);
     focus_panel_ = new FocusPanel(right);
+    guide_panel_ = new GuidePanel(right);
     auto* tabs = new QTabWidget(right);
     tabs->setDocumentMode(true);
     tabs->addTab(grab_panel_, QStringLiteral("Grab"));
     tabs->addTab(focus_panel_, QStringLiteral("Foco"));
+    tabs->addTab(guide_panel_, QStringLiteral("Guía"));
     tabs->setAccessibleName(QStringLiteral("Herramientas"));
     right_layout->addWidget(tabs, 1);
 
-    // Slider de desenfoque simulado: solo tiene sentido con la MockCamera.
-    // Es una ayuda de desarrollo acotada a simulación; no contamina ICamera.
+    // Orden de foco explícito del panel derecho: ControlPanel (… -> Snapshot
+    // PNG) -> barra de pestañas (Grab / Foco / Guía). El QTabWidget encadena
+    // internamente la barra con el contenido de la pestaña activa, de modo que
+    // Tab baja a los controles interiores y, agotada la página, vuelve a la
+    // barra de pestañas.
+    QWidget::setTabOrder(control_panel_->lastFocusWidget(), tabs->tabBar());
+
+    // Slider de desenfoque simulado y montura simulada: solo tienen sentido con
+    // la MockCamera. Ayudas de desarrollo acotadas a simulación; no contaminan
+    // ICamera.
     if (auto* mock = dynamic_cast<camera::MockCamera*>(&camera_)) {
         focus_panel_->showBlurSlider(true, mock->get_blur_radius());
         focus_panel_->setOnBlurChanged(
             [mock](uint32_t radius) { mock->set_blur_radius(radius); });
+
+        mount_guider_ = std::make_unique<camera::MockMountGuider>(*mock, 10.0, 0.0);
+        guide_panel_->setOnPulse([this](camera::GuideDirection dir, uint32_t ms) {
+            if (mount_guider_) {
+                (void)mount_guider_->pulse(dir, ms);
+            }
+        });
+        guide_panel_->setOnDriftEnabled(
+            [mock](bool enabled) { mock->set_drift_enabled(enabled); });
+        guide_panel_->setOriginAvailability(true, false, false);
+    } else {
+        guide_panel_->setOriginAvailability(false, false, false);
     }
+    const camera::Roi initial_roi = camera_.get_roi();
+    guide_panel_->setRoi(initial_roi.width, initial_roi.height);
 
     right_layout->addWidget(fps_label_);
     right_layout->addWidget(ring_label_);
@@ -183,21 +218,21 @@ MainWindow::MainWindow(camera::ICamera& camera,
     controller_ = new PreviewController(
         preview_, ring_, engine_, *preview_widget_, *histogram_widget_,
         [this](const PreviewController::Stats& stats) { onStats(stats); },
-        [this](double focus) { focus_panel_->addSample(focus); });
+        [this](double focus) { focus_panel_->addSample(focus); },
+        [this](const std::optional<core::Centroid>& centroid) {
+            guide_panel_->addCentroid(centroid);
+        });
 
     control_panel_->setOnRecord([this] { startRecording(); });
     control_panel_->setOnStop([this] { stopRecording(); });
     control_panel_->setOnSnapshot([this] { takeSnapshot(); });
 
     // Atajos de teclado: Espacio/R -> Rec/Stop, S -> Snapshot, T -> tema.
-    auto* rec_space_shortcut = new QShortcut(QKeySequence(Qt::Key_Space), this);
-    connect(rec_space_shortcut, &QShortcut::activated, this, [this] { toggleRecording(); });
-    auto* rec_r_shortcut = new QShortcut(QKeySequence(Qt::Key_R), this);
-    connect(rec_r_shortcut, &QShortcut::activated, this, [this] { toggleRecording(); });
-    auto* snapshot_shortcut = new QShortcut(QKeySequence(Qt::Key_S), this);
-    connect(snapshot_shortcut, &QShortcut::activated, this, [this] { takeSnapshot(); });
-    auto* theme_shortcut = new QShortcut(QKeySequence(Qt::Key_T), this);
-    connect(theme_shortcut, &QShortcut::activated, this, [this] { theme_.toggle(); });
+    // Se gestionan con un event filter (ver eventFilter) en lugar de QShortcut
+    // para no robar la tecla a un widget interactivo con foco: p. ej. con foco
+    // en un botón N/S/E/O, Espacio debe pulsarlo y no iniciar/parar la
+    // grabación.
+    qApp->installEventFilter(this);
 
     // Barra de estado persistente con el progreso de la cola/secuencia.
     queue_label_ = new QLabel(QStringLiteral("Cola: —"), this);
@@ -211,6 +246,9 @@ MainWindow::MainWindow(camera::ICamera& camera,
 }
 
 MainWindow::~MainWindow() {
+    if (guide_panel_ != nullptr) {
+        guide_panel_->shutdown();
+    }
     if (sequence_thread_.joinable()) {
         sequence_thread_.request_stop();
         sequence_thread_.join();
@@ -218,11 +256,60 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    if (guide_panel_ != nullptr) {
+        guide_panel_->shutdown();
+    }
     if (sequence_thread_.joinable()) {
         sequence_thread_.request_stop();
         sequence_thread_.join();
     }
     QMainWindow::closeEvent(event);
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() != QEvent::KeyPress) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    // No interceptar teclas si esta ventana no es la activa (p. ej. un
+    // QFileDialog abierto encima): los diálogos deben recibir sus teclas.
+    if (QApplication::activeWindow() != this) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    auto* key_event = static_cast<QKeyEvent*>(event);
+    if (key_event->isAutoRepeat()) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    const int key = key_event->key();
+    if (key != Qt::Key_Space && key != Qt::Key_R && key != Qt::Key_S && key != Qt::Key_T) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    // Si el foco está en un control que consume la tecla, se le deja pasar
+    // (Espacio activa el botón enfocado, las letras se escriben en su campo).
+    if (hasInteractiveFocus()) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (key == Qt::Key_Space || key == Qt::Key_R) {
+        toggleRecording();
+    } else if (key == Qt::Key_S) {
+        takeSnapshot();
+    } else {
+        theme_.toggle();
+    }
+    return true;
+}
+
+bool MainWindow::hasInteractiveFocus() const {
+    const QWidget* focused = QApplication::focusWidget();
+    if (focused == nullptr) {
+        return false;
+    }
+    return qobject_cast<const QAbstractButton*>(focused) != nullptr ||
+           qobject_cast<const QLineEdit*>(focused) != nullptr ||
+           qobject_cast<const QAbstractSpinBox*>(focused) != nullptr ||
+           qobject_cast<const QComboBox*>(focused) != nullptr ||
+           qobject_cast<const QSlider*>(focused) != nullptr ||
+           qobject_cast<const QTabBar*>(focused) != nullptr ||
+           qobject_cast<const QAbstractItemView*>(focused) != nullptr;
 }
 
 void MainWindow::startRecording() {
@@ -466,6 +553,7 @@ void MainWindow::updateTheme(Theme theme) {
     histogram_widget_->setTheme(theme);
     preview_widget_->setTheme(theme);
     focus_panel_->setTheme(theme);
+    guide_panel_->setTheme(theme);
 }
 
 void MainWindow::applyRoi(int x, int y, int w, int h) {
@@ -526,6 +614,7 @@ void MainWindow::applyRoi(int x, int y, int w, int h) {
     (void)engine_.start();
 
     control_panel_->setRoiLabel(next);
+    guide_panel_->setRoi(next.width, next.height);
     statusBar()->showMessage(QStringLiteral("ROI: %1×%2 @ (%3,%4)")
                                  .arg(next.width)
                                  .arg(next.height)
@@ -556,6 +645,7 @@ void MainWindow::applyFullRoi() {
     (void)engine_.start();
 
     control_panel_->setRoiLabel(full);
+    guide_panel_->setRoi(full.width, full.height);
     statusBar()->showMessage(QStringLiteral("ROI máximo restablecido"), 3000);
 }
 

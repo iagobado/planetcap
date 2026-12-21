@@ -72,6 +72,40 @@ public:
         return blur_radius_.load(std::memory_order_relaxed);
     }
 
+    // Desplazamiento del centro del disco (píxeles) para simular deriva y probar
+    // pulsos de guiado E/O/N/S en vivo. Atómico (relaxed): lo modifica el hilo
+    // GUI (o MockMountGuider) mientras grab_frame lo lee en el hilo de captura.
+    // Por defecto (0, 0), de modo que el comportamiento original no cambia.
+    void set_center_offset(int32_t dx, int32_t dy) noexcept {
+        offset_x_.store(dx, std::memory_order_relaxed);
+        offset_y_.store(dy, std::memory_order_relaxed);
+    }
+
+    void nudge_center(int32_t dx, int32_t dy) noexcept {
+        offset_x_.fetch_add(dx, std::memory_order_relaxed);
+        offset_y_.fetch_add(dy, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] int32_t center_offset_x() const noexcept {
+        return offset_x_.load(std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] int32_t center_offset_y() const noexcept {
+        return offset_y_.load(std::memory_order_relaxed);
+    }
+
+    // Congela/activa la oscilación senoidal del disco (deriva simulada). Por
+    // defecto activada (comportamiento original). El panel Guía la congela
+    // mientras calibra/auto-guía para que el desplazamiento medido sea solo el
+    // de los pulsos. Atómico (relaxed).
+    void set_drift_enabled(bool enabled) noexcept {
+        drift_enabled_.store(enabled, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] bool drift_enabled() const noexcept {
+        return drift_enabled_.load(std::memory_order_relaxed);
+    }
+
     bool set_pixel_format(PixelFormat format) override {
         if (format != PixelFormat::Mono8) {
             return false; // Por simplicidad inicial, la mock genera Mono8
@@ -107,11 +141,20 @@ public:
         // Fondo negro
         std::fill_n(out_buffer.data(), frame_bytes, static_cast<uint8_t>(5));
 
-        // Dibujar un disco "planetario" que oscila suavemente
-        const float cx = static_cast<float>(roi_.width) * 0.5F +
-                         std::sin(static_cast<float>(sequence_id_) * 0.05F) * 20.0F;
-        const float cy = static_cast<float>(roi_.height) * 0.5F +
-                         std::cos(static_cast<float>(sequence_id_) * 0.03F) * 15.0F;
+        // Dibujar un disco "planetario" que oscila suavemente. La oscilación
+        // (deriva simulada) se puede congelar y el centro se desplaza con los
+        // offsets atómicos para simular pulsos de guiado.
+        const bool drift = drift_enabled_.load(std::memory_order_relaxed);
+        const int32_t off_x = offset_x_.load(std::memory_order_relaxed);
+        const int32_t off_y = offset_y_.load(std::memory_order_relaxed);
+        const float cx =
+            static_cast<float>(roi_.width) * 0.5F +
+            (drift ? std::sin(static_cast<float>(sequence_id_) * 0.05F) * 20.0F : 0.0F) +
+            static_cast<float>(off_x);
+        const float cy =
+            static_cast<float>(roi_.height) * 0.5F +
+            (drift ? std::cos(static_cast<float>(sequence_id_) * 0.03F) * 15.0F : 0.0F) +
+            static_cast<float>(off_y);
         const float radius = static_cast<float>(std::min(roi_.width, roi_.height)) * 0.2F;
         const uint32_t blur = blur_radius_.load(std::memory_order_relaxed);
 
@@ -176,6 +219,9 @@ private:
     bool capturing_{false};
     uint64_t sequence_id_{0};
     std::atomic<uint32_t> blur_radius_{0};
+    std::atomic<int32_t> offset_x_{0};
+    std::atomic<int32_t> offset_y_{0};
+    std::atomic<bool> drift_enabled_{true};
 };
 
 } // namespace planetcap::camera

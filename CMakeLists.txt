@@ -45,6 +45,7 @@ if(PLANETCAP_UI_FOUND)
         src/ui/grab_panel.cpp
         src/ui/focus_graph.cpp
         src/ui/focus_panel.cpp
+        src/ui/guide_panel.cpp
         src/ui/main_window.cpp
         src/ui/theme_manager.cpp
         ${PLANETCAP_UI_RESOURCES}
