@@ -49,6 +49,12 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Propósito:** histograma Mono8 de 256 bins sobre buffer aportado por el llamador.
 - **Notas:** *allocation-free*; función pura (segura en cualquier hilo).
 
+### `compute_focus_metric_mono8` / `compute_focus_metric_mono16` (funciones)
+- **Ruta:** `include/planetcap/core/focus_metric.hpp` (header-only, inline)
+- **Propósito:** métrica de nitidez **Tenengrad** (media de `Gx² + Gy²`, gradiente Sobel 3×3) sobre el interior de la imagen; mayor cuanto más nítida, normalizada por nº de píxeles (≈ independiente del tamaño del ROI). Mono16 asume little-endian (2 bytes/píxel).
+- **Precondiciones:** `width, height >= 3` y span con `width*height` (Mono8) o `width*height*2` (Mono16) bytes; si no, o si el frame es plano, devuelve `0.0`.
+- **Notas:** *allocation-free* (acumula en `uint64_t`), función pura/thread-safe; sin Qt/OpenGL. La UI de preview solo usa Mono8 (limitación MVP), pero la utilidad Mono16 queda lista y testeada.
+
 ### `PixelFormatSpec` (struct) + `pixel_format_spec` (función)
 - **Ruta:** `include/planetcap/core/sequence.hpp`
 - **Propósito:** mapear `camera::PixelFormat` a los parámetros que necesita el escritor SER (`bytes_per_pixel`, `pixel_depth_bits`, `SerColorId`).
@@ -88,8 +94,9 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 ### `MockCamera`
 - **Ruta:** `include/planetcap/camera/mock_camera.hpp`
 - **Propósito:** cámara virtual para tests/UI; genera un disco planetario oscilante en Mono8 (640×480 por defecto).
-- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`.
-- **Memoria:** sin *allocations* en `grab_frame`.
+- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`; `set_blur_radius(uint32_t)`/`get_blur_radius()` para **desenfoque simulado** (0 = borde duro original; >0 = borde radial suave de esa anchura en px) usado por el slider de la pestaña Foco.
+- **Concurrencia:** `blur_radius_` es `std::atomic<uint32_t>` (`memory_order_relaxed`): la UI lo cambia mientras el hilo de captura ejecuta `grab_frame` (el radio se lee una vez por frame).
+- **Memoria:** sin *allocations* en `grab_frame` (el desenfoque se dibuja con borde suave, sin buffers temporales).
 
 ## Módulo `ui` (`src/ui/`) — Fase 2 (Bloques 2.0/2.1)
 
@@ -111,9 +118,9 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `PreviewController`
 - **Ruta:** `src/ui/preview_controller.hpp/.cpp`
-- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
-- **API:** `start()`, `stop()`, `snapshot()` → `QString`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
-- **Memoria:** buffer `frame_` pre-dimensionado y `bins_` de 256 → *allocation-free* por tick. Hilo GUI.
+- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma y **métrica de nitidez**, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
+- **API:** `start()`, `stop()`, `snapshot()` → `QString`; constructor con callbacks `std::function<void(const Stats&)> on_stats` y `std::function<void(double)> on_focus`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
+- **Memoria:** buffer `frame_` pre-dimensionado y `bins_` de 256 → *allocation-free* por tick; la métrica de nitidez se calcula sobre el mismo span Mono8 (fuera del hilo de captura). Hilo GUI.
 
 ### `HistogramWidget`
 - **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
@@ -138,11 +145,23 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Estado:** `applyModeEnabledState()` habilita/deshabilita límite (solo Único/Secuencia) y vídeos/pausa (solo Secuencia); `applyLimitTypeState()` ajusta rango/sufijo/valor por defecto (30 s / 1000 frames). `setBusy(bool)` deshabilita los campos y añade el aviso `(deshabilitado durante una grabación/secuencia)` a sus tooltips mientras hay captura/secuencia activa (el checkbox de aparcado no se toca); al salir de busy se reaplica `applyModeEnabledState()`.
 - **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` y `setTabOrder` lógico. Hilo GUI.
 
+### `FocusGraph`
+- **Ruta:** `src/ui/focus_graph.hpp/.cpp`
+- **Propósito:** sparkline `QPainter` de la evolución temporal de la nitidez; buffer circular pre-asignado de 512 muestras (sin allocations por tick) y auto-escala Y entre 0 y el máximo visible.
+- **API:** `pushSample(double)` (valores negativos/NaN → 0), `reset()`, `setTheme(Theme)`, `sampleCount()`. Colores por tema (Dark fondo `#121212`/línea `#DC3C3C`; NightRed fondo `#050000`/línea `#C03030`). Hilo GUI.
+
+### `FocusPanel`
+- **Ruta:** `src/ui/focus_panel.hpp/.cpp`
+- **Propósito:** pestaña **Foco** del panel derecho: valor de nitidez actual, pico desde el último reset, botón "Reset pico", gráfica `FocusGraph` y slider opcional de desenfoque simulado (visible solo con `MockCamera`).
+- **API:** `addSample(double)` (actualiza etiquetas, pico y gráfica), `reset()`, `setTheme(Theme)`, `showBlurSlider(bool, uint32_t)`, `setOnBlurChanged(std::function<void(uint32_t)>)`.
+- **Accesibilidad:** `setAccessibleName`/`setToolTip` en etiquetas, botón, slider y gráfica; `setTabOrder` Reset → slider. Hilo GUI; `addSample()` no reserva memoria.
+
 ### `MainWindow`
 - **Ruta:** `src/ui/main_window.hpp/.cpp`
 - **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + `QTabWidget` (pestaña **Grab** bajo el histograma) + barra de estado con el progreso de la cola de captura.
 - **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`; `~MainWindow()` y `closeEvent()` para cierre seguro.
-- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget` y `PreviewWidget`.
+- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget`, `PreviewWidget` y `FocusPanel`.
+- **Pestaña Foco:** `QTabWidget` aloja `GrabPanel` ("Grab") y `FocusPanel` ("Foco"). El foco se alimenta del callback `on_focus` de `PreviewController` → `FocusPanel::addSample()`. Si la cámara es una `MockCamera` (`dynamic_cast`, acotado a simulación), se muestra su slider de desenfoque y se conecta a `MockCamera::set_blur_radius()`.
 - **Controles de preview:** en la `QToolBar` superior, botones exclusivos `Fit`/`100%`/`200%` (`QButtonGroup` → `PreviewWidget::setZoomMode`), botón checkable `Retícula` (`setReticleVisible`) y botón `ROI Máx` (`applyFullRoi`); orden de tabulación encadenado tras el conmutador de tema.
 - **ROI seguro:** `applyRoi(x,y,w,h)` traduce coordenadas locales del frame a absolutas sumando el offset del ROI actual, redondea `x,y,w,h` a múltiplos de 2 (sensores Bayer), valida contra `CameraInfo::max_width/max_height` y aplica el cambio con `engine_.stop()` → `camera_.set_roi()` → `engine_.start()` (evita la data race de `set_roi` frente a `grab_frame`). `applyFullRoi()` restablece el ROI completo del sensor. Durante grabación/secuencia el cambio se rechaza con un mensaje en la barra de estado.
 - **Rec/Stop (`ActiveCapture { None, Libre, Sequence }`):** en modo **Libre** hace `stop()` → crea la carpeta y abre `SerWriter` → `set_writer()` → `start()` sobre la ruta automática `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_000.ser`. En modo **Único/Secuencia** construye una `CaptureSequence` (`buildSequence()`), la valida y la ejecuta en un `core::SequenceRunner` sobre un `std::jthread`; el preview se reanuda al terminar (`camera.start_capture()` + `engine.start()` con `NullWriter`).
@@ -156,11 +175,12 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ## Tests por módulo (`tests/`)
 - `test_ring_buffer.cpp` → `RingBufferTest` (`FrameRingBuffer`: orden, drop, `capacity()`).
-- `test_mock_camera.cpp` → `MockCameraTest` (`MockCamera`).
+- `test_mock_camera.cpp` → `MockCameraTest` (`MockCamera`, incl. desenfoque simulado y su efecto en la métrica de foco).
 - `test_ser_writer.cpp` → `SerWriterTest` (`SerWriter`).
 - `test_frame_writer.cpp` → `NullWriterTest` + `FrameWriterInterfaceTest` (`NullWriter`, `IFrameWriter`).
 - `test_preview_buffer.cpp` → `PreviewBufferTest` (`PreviewBuffer`, incl. estrés sin *tearing*).
 - `test_histogram.cpp` → `HistogramTest` (`compute_histogram_mono8`).
+- `test_focus_metric.cpp` → `FocusMetricTest` (`compute_focus_metric_mono8/mono16`: vacío/plano, desenfoque, independencia de tamaño, Mono16).
 - `test_capture_engine.cpp` → `CaptureEngineTest` (`CaptureEngine`, incl. swap de writer y preview).
 - `ui_smoke` (ctest) → `planetcap --smoke` headless (`QT_QPA_PLATFORM=offscreen;LIBGL_ALWAYS_SOFTWARE=1`).
 - `ui_smoke_nightred` (ctest) → `planetcap --smoke --theme nightred` (valida la carga del QSS rojo embebido en recursos).

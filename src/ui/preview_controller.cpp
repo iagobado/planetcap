@@ -3,6 +3,7 @@
 #include "histogram_widget.hpp"
 #include "preview_widget.hpp"
 
+#include "planetcap/core/focus_metric.hpp"
 #include "planetcap/core/histogram.hpp"
 
 #include <QDateTime>
@@ -18,13 +19,15 @@ PreviewController::PreviewController(core::PreviewBuffer& preview,
                                      core::CaptureEngine& engine,
                                      PreviewWidget& preview_widget,
                                      HistogramWidget& histogram_widget,
-                                     std::function<void(const Stats&)> on_stats)
+                                     std::function<void(const Stats&)> on_stats,
+                                     std::function<void(double)> on_focus)
     : preview_(preview),
       ring_(ring),
       engine_(engine),
       preview_widget_(preview_widget),
       histogram_widget_(histogram_widget),
       on_stats_(std::move(on_stats)),
+      on_focus_(std::move(on_focus)),
       frame_(preview.max_frame_bytes(), 0),
       window_start_(std::chrono::steady_clock::now()) {
     timer_.setInterval(33); // ~30 Hz de refresco de UI
@@ -56,6 +59,11 @@ void PreviewController::tick() {
                 const std::span<const uint8_t> span(frame_.data(), nbytes);
                 core::compute_histogram_mono8(span, bins_);
                 histogram_widget_.setHistogram(bins_);
+                const double focus =
+                    core::compute_focus_metric_mono8(span, header.width, header.height);
+                if (on_focus_) {
+                    on_focus_(focus);
+                }
                 preview_widget_.uploadFrame(header.width, header.height, span);
                 last_header_ = header;
                 last_valid_ = true;

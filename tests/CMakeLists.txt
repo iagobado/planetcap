@@ -7,6 +7,7 @@ add_executable(planetcap_tests
     test_frame_writer.cpp
     test_preview_buffer.cpp
     test_histogram.cpp
+    test_focus_metric.cpp
     test_capture_engine.cpp
     test_sequence.cpp
 )

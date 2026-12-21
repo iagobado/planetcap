@@ -44,7 +44,8 @@ Objetivo: Visualizar el stream de la `MockCamera` sin ahogar la CPU (Qt 5.15.8 n
 - [x] Pestaña **Grab** (`src/ui/grab_panel.*`) bajo el histograma en un `QTabWidget`: carpeta base + vista previa de ruta, objetivo, modo (Libre/Único/Secuencia), límite (segundos/frames), nº de vídeos, pausa y checkbox "Aparcar montura (INDI Park)" (deshabilitado hasta Fase 3/4). `MainWindow` integra `SequenceRunner` sobre `std::jthread` (con `QTimer` de sondeo en la barra de estado `Cola: i/total (mm:ss)`, parada segura en `closeEvent`/destructor), grabación libre en ruta automática y reanudación del preview al terminar; estilos `QTabWidget`/`QComboBox`/`QLineEdit`/`QCheckBox` en ambas QSS.
 - [x] Controles interactivos de preview (`src/ui/preview_widget.*`, `src/ui/main_window.*`): zoom **Fit / 100% / 200%** con letterbox y recorte centrado, **retícula** central opcional (colores según tema), **selección de ROI** arrastrando con el ratón (ignora arrastres < 16 px) y botón **ROI Máx**. El ROI se aplica de forma segura deteniendo/reiniciando el motor (`engine_.stop()` → `camera_.set_roi()` → `engine_.start()`), redondeando `x,y,w,h` a múltiplos de 2 y rechazando cambios durante grabación/secuencia; la etiqueta de ROI del panel se actualiza.
 - [x] Indicador de exposición/saturación en `HistogramWidget`: `Max: XXX / 255 (YY%)` con el nivel más alto presente; se resalta en negrita + rojo cuando el pico alcanza saturación (`>= 99%`).
-- [x] Tests: smokes headless `ui_smoke` (`planetcap --smoke`) y `ui_smoke_nightred` (`planetcap --smoke --theme nightred`), ambos con `QT_QPA_PLATFORM=offscreen`. Suite: 31/31 en verde.
+- [x] Pestaña **Foco** (`src/ui/focus_panel.*`, `src/ui/focus_graph.*`): medidor de nitidez en tiempo real (valor actual + pico desde el último reset + gráfica temporal `QPainter`), alimentado por `compute_focus_metric_mono8` (Tenengrad) desde `PreviewController` (~30 Hz, fuera del hilo de captura). Slider opcional de desenfoque simulado visible solo con `MockCamera` (`set_blur_radius`, `std::atomic` relaxed). Tema propagado a `FocusPanel`.
+- [x] Tests: smokes headless `ui_smoke` (`planetcap --smoke`) y `ui_smoke_nightred` (`planetcap --smoke --theme nightred`), ambos con `QT_QPA_PLATFORM=offscreen`. Suite: 36/36 en verde.
 - Limitación MVP: preview solo Mono8.
 
 ## Fase 3: Hardware Real (Cámaras Nativas e INDI)
@@ -56,5 +57,5 @@ Objetivo: Conectar cámaras físicas manteniendo intacto el `planetcap_core`.
 Objetivo: Herramientas específicas para sesión de telescopio.
 - [ ] Control de montura vía **ST4** (a través del SDK de la cámara) y vía **INDI** (*PulseGuide*).
 - [ ] Auto-guiado planetario por centroide (mantener el planeta centrado en el ROI).
-- [ ] Ayuda al enfoque (cálculo de nitidez/contraste en tiempo real sobre el ROI).
+- [x] Ayuda al enfoque (cálculo de nitidez/contraste en tiempo real sobre el ROI): métrica **Tenengrad** (`compute_focus_metric_mono8/mono16`), pestaña **Foco** con valor actual/pico/gráfica temporal y desenfoque simulado para probar la curva desde la UI (pendiente: integración con motores de enfoque reales en Fase 3/4).
 - [ ] Asistente de **ADC** (medición de dispersión entre canales Rojo y Azul).

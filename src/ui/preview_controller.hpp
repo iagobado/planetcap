@@ -23,8 +23,9 @@ class HistogramWidget;
 //
 // Es el único lector del PreviewBuffer: en cada tick (~30 Hz) intenta leer el
 // último frame publicado por el consumidor del CaptureEngine, calcula su
-// histograma (allocation-free), lo sube al PreviewWidget y recalcula métricas
-// (FPS de captura vs. render, % de uso del ring, dropped y errores).
+// histograma y la métrica de nitidez (ambos allocation-free), lo sube al
+// PreviewWidget y recalcula métricas (FPS de captura vs. render, % de uso del
+// ring, dropped y errores). La nitidez se entrega por `on_focus`.
 //
 // La copia del frame (try_read) y la subida a GPU ocurren fuera del hot path
 // de captura; el hilo productor nunca se bloquea con esta clase.
@@ -51,7 +52,8 @@ public:
                       core::CaptureEngine& engine,
                       PreviewWidget& preview_widget,
                       HistogramWidget& histogram_widget,
-                      std::function<void(const Stats&)> on_stats);
+                      std::function<void(const Stats&)> on_stats,
+                      std::function<void(double)> on_focus);
 
     ~PreviewController();
 
@@ -74,6 +76,7 @@ private:
     PreviewWidget& preview_widget_;
     HistogramWidget& histogram_widget_;
     std::function<void(const Stats&)> on_stats_;
+    std::function<void(double)> on_focus_;
 
     QTimer timer_;
     std::vector<uint8_t> frame_;

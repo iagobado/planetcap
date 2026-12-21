@@ -2,6 +2,7 @@
 
 #include "planetcap/camera/icamera.hpp"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -60,6 +61,17 @@ public:
 
     [[nodiscard]] int32_t get_gain() const override { return gain_; }
 
+    // Desenfoque simulado (radio en píxeles; 0 = borde duro nítido). Lo usa la
+    // UI para probar la curva de enfoque en vivo. Atómico (relaxed): lo
+    // modifica el hilo GUI mientras grab_frame lo lee en el hilo de captura.
+    void set_blur_radius(uint32_t radius) noexcept {
+        blur_radius_.store(radius, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] uint32_t get_blur_radius() const noexcept {
+        return blur_radius_.load(std::memory_order_relaxed);
+    }
+
     bool set_pixel_format(PixelFormat format) override {
         if (format != PixelFormat::Mono8) {
             return false; // Por simplicidad inicial, la mock genera Mono8
@@ -101,15 +113,43 @@ public:
         const float cy = static_cast<float>(roi_.height) * 0.5F +
                          std::cos(static_cast<float>(sequence_id_) * 0.03F) * 15.0F;
         const float radius = static_cast<float>(std::min(roi_.width, roi_.height)) * 0.2F;
-        const float r2 = radius * radius;
+        const uint32_t blur = blur_radius_.load(std::memory_order_relaxed);
 
-        for (uint32_t y = 0; y < roi_.height; ++y) {
-            const float dy = static_cast<float>(y) - cy;
-            uint8_t* row = out_buffer.data() + (static_cast<std::size_t>(y) * roi_.width);
-            for (uint32_t x = 0; x < roi_.width; ++x) {
-                const float dx = static_cast<float>(x) - cx;
-                if ((dx * dx + dy * dy) <= r2) {
-                    row[x] = 220;
+        if (blur == 0) {
+            // Borde duro (comportamiento original, sin desenfoque).
+            const float r2 = radius * radius;
+            for (uint32_t y = 0; y < roi_.height; ++y) {
+                const float dy = static_cast<float>(y) - cy;
+                uint8_t* row = out_buffer.data() + (static_cast<std::size_t>(y) * roi_.width);
+                for (uint32_t x = 0; x < roi_.width; ++x) {
+                    const float dx = static_cast<float>(x) - cx;
+                    if ((dx * dx + dy * dy) <= r2) {
+                        row[x] = 220;
+                    }
+                }
+            }
+        } else {
+            // Borde suave radial de anchura `blur` px (simula desenfoque de
+            // foco). Sin buffers temporales ni allocations.
+            const float half = static_cast<float>(blur) * 0.5F;
+            const float inner = std::max(0.0F, radius - half);
+            const float outer = radius + half;
+            const float inner2 = inner * inner;
+            const float outer2 = outer * outer;
+            const float inv_span = 1.0F / (outer - inner);
+            for (uint32_t y = 0; y < roi_.height; ++y) {
+                const float dy = static_cast<float>(y) - cy;
+                uint8_t* row = out_buffer.data() + (static_cast<std::size_t>(y) * roi_.width);
+                for (uint32_t x = 0; x < roi_.width; ++x) {
+                    const float dx = static_cast<float>(x) - cx;
+                    const float d2 = dx * dx + dy * dy;
+                    if (d2 <= inner2) {
+                        row[x] = 220;
+                    } else if (d2 <= outer2) {
+                        const float t = (std::sqrt(d2) - inner) * inv_span;
+                        const float v = 220.0F + t * (5.0F - 220.0F);
+                        row[x] = static_cast<uint8_t>(v + 0.5F);
+                    }
                 }
             }
         }
@@ -135,6 +175,7 @@ private:
     bool is_open_{false};
     bool capturing_{false};
     uint64_t sequence_id_{0};
+    std::atomic<uint32_t> blur_radius_{0};
 };
 
 } // namespace planetcap::camera

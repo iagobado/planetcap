@@ -1,9 +1,11 @@
 #include "main_window.hpp"
 
+#include "focus_panel.hpp"
 #include "grab_panel.hpp"
 #include "histogram_widget.hpp"
 #include "preview_widget.hpp"
 
+#include "planetcap/camera/mock_camera.hpp"
 #include "planetcap/core/capture_paths.hpp"
 #include "planetcap/core/sequence.hpp"
 #include "planetcap/core/sequence_runner.hpp"
@@ -69,11 +71,21 @@ MainWindow::MainWindow(camera::ICamera& camera,
     right_layout->addWidget(histogram_widget_);
 
     grab_panel_ = new GrabPanel(right);
+    focus_panel_ = new FocusPanel(right);
     auto* tabs = new QTabWidget(right);
     tabs->setDocumentMode(true);
     tabs->addTab(grab_panel_, QStringLiteral("Grab"));
+    tabs->addTab(focus_panel_, QStringLiteral("Foco"));
     tabs->setAccessibleName(QStringLiteral("Herramientas"));
     right_layout->addWidget(tabs, 1);
+
+    // Slider de desenfoque simulado: solo tiene sentido con la MockCamera.
+    // Es una ayuda de desarrollo acotada a simulación; no contamina ICamera.
+    if (auto* mock = dynamic_cast<camera::MockCamera*>(&camera_)) {
+        focus_panel_->showBlurSlider(true, mock->get_blur_radius());
+        focus_panel_->setOnBlurChanged(
+            [mock](uint32_t radius) { mock->set_blur_radius(radius); });
+    }
 
     right_layout->addWidget(fps_label_);
     right_layout->addWidget(ring_label_);
@@ -170,7 +182,8 @@ MainWindow::MainWindow(camera::ICamera& camera,
 
     controller_ = new PreviewController(
         preview_, ring_, engine_, *preview_widget_, *histogram_widget_,
-        [this](const PreviewController::Stats& stats) { onStats(stats); });
+        [this](const PreviewController::Stats& stats) { onStats(stats); },
+        [this](double focus) { focus_panel_->addSample(focus); });
 
     control_panel_->setOnRecord([this] { startRecording(); });
     control_panel_->setOnStop([this] { stopRecording(); });
@@ -452,6 +465,7 @@ void MainWindow::updateTheme(Theme theme) {
     }
     histogram_widget_->setTheme(theme);
     preview_widget_->setTheme(theme);
+    focus_panel_->setTheme(theme);
 }
 
 void MainWindow::applyRoi(int x, int y, int w, int h) {

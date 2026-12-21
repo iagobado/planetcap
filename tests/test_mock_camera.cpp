@@ -1,6 +1,8 @@
 #include "planetcap/camera/mock_camera.hpp"
+#include "planetcap/core/focus_metric.hpp"
 #include "planetcap/core/ring_buffer.hpp"
 #include <gtest/gtest.h>
+#include <span>
 #include <vector>
 
 using namespace planetcap::camera;
@@ -39,4 +41,30 @@ TEST(MockCameraTest, CapturesFramesIntoRingBuffer) {
 
     cam.stop_capture();
     EXPECT_FALSE(cam.grab_frame(header, scratch, 100));
+}
+
+TEST(MockCameraTest, BlurSimulationLowersFocusMetric) {
+    MockCamera cam(64, 64);
+    ASSERT_TRUE(cam.open());
+    ASSERT_TRUE(cam.start_capture());
+
+    FrameHeader header{};
+    std::vector<uint8_t> scratch(64 * 64, 0);
+
+    EXPECT_EQ(cam.get_blur_radius(), 0U);
+    cam.set_blur_radius(0);
+    ASSERT_TRUE(cam.grab_frame(header, scratch, 100));
+    const double sharp = compute_focus_metric_mono8(
+        std::span<const uint8_t>(scratch.data(), 64 * 64), header.width, header.height);
+
+    cam.set_blur_radius(4);
+    ASSERT_TRUE(cam.grab_frame(header, scratch, 100));
+    const double blurred = compute_focus_metric_mono8(
+        std::span<const uint8_t>(scratch.data(), 64 * 64), header.width, header.height);
+
+    EXPECT_EQ(cam.get_blur_radius(), 4U);
+    EXPECT_GT(sharp, 0.0);
+    EXPECT_GT(sharp, blurred);
+
+    cam.stop_capture();
 }

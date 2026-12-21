@@ -32,6 +32,7 @@ namespace planetcap::ui {
 class PreviewWidget;
 class HistogramWidget;
 class GrabPanel;
+class FocusPanel;
 
 // Ventana principal de PlanetCap (MVP): preview OpenGL central + panel de
 // control, histograma acotado y pestaña "Grab" (grabación libre / secuencias),
@@ -99,6 +100,7 @@ private:
     HistogramWidget* histogram_widget_{nullptr};
     ControlPanel* control_panel_{nullptr};
     GrabPanel* grab_panel_{nullptr};
+    FocusPanel* focus_panel_{nullptr};
     QPushButton* theme_button_{nullptr};
     QButtonGroup* zoom_group_{nullptr};
     QToolButton* zoom_fit_button_{nullptr};
