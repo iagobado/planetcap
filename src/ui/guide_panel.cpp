@@ -103,8 +103,8 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     });
 
     // --- Grupo "Montura INDI" (perfiles + conexión + indiserver) ---
-    auto* indi_group = new QGroupBox(QStringLiteral("Montura INDI"), this);
-    profile_combo_ = new QComboBox(indi_group);
+    indi_group_ = new QGroupBox(QStringLiteral("Montura INDI"), this);
+    profile_combo_ = new QComboBox(indi_group_);
     profile_combo_->setAccessibleName(QStringLiteral("Perfil de montura INDI"));
     profile_combo_->setAccessibleDescription(
         QStringLiteral("Perfil de conexión (host, puerto y dispositivo INDI)"));
@@ -112,7 +112,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
         QStringLiteral("Perfil de montura INDI: host, puerto, dispositivo y driver a lanzar"));
     profile_combo_->setEnabled(false);
 
-    edit_profiles_button_ = new QPushButton(QStringLiteral("Perfiles…"), indi_group);
+    edit_profiles_button_ = new QPushButton(QStringLiteral("Perfiles…"), indi_group_);
     edit_profiles_button_->setAccessibleName(QStringLiteral("Editar perfiles de montura"));
     edit_profiles_button_->setAccessibleDescription(
         QStringLiteral("Abre el diálogo para añadir, editar o eliminar perfiles INDI"));
@@ -124,7 +124,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    indi_connect_button_ = new QPushButton(QStringLiteral("Conectar INDI"), indi_group);
+    indi_connect_button_ = new QPushButton(QStringLiteral("Conectar INDI"), indi_group_);
     indi_connect_button_->setAccessibleName(QStringLiteral("Conectar o desconectar montura INDI"));
     indi_connect_button_->setAccessibleDescription(QStringLiteral(
         "Conecta con indiserver usando el perfil seleccionado o desconecta si ya está conectado"));
@@ -144,7 +144,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    indi_server_button_ = new QPushButton(QStringLiteral("Arrancar indiserver"), indi_group);
+    indi_server_button_ = new QPushButton(QStringLiteral("Arrancar indiserver"), indi_group_);
     indi_server_button_->setAccessibleName(QStringLiteral("Arrancar o detener indiserver"));
     indi_server_button_->setAccessibleDescription(QStringLiteral(
         "Lanza un indiserver propio con el driver del perfil o lo detiene si lo arrancó PlanetCap"));
@@ -164,7 +164,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
         }
     });
 
-    indi_status_label_ = new QLabel(QStringLiteral("INDI: no disponible (sin libindi)"), indi_group);
+    indi_status_label_ = new QLabel(QStringLiteral("INDI: no disponible (sin libindi)"), indi_group_);
     indi_status_label_->setWordWrap(true);
     indi_status_label_->setAccessibleName(QStringLiteral("Estado de la conexión INDI"));
     indi_status_label_->setToolTip(QStringLiteral("Estado de la conexión con indiserver"));
@@ -179,11 +179,12 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     indi_buttons_row->addWidget(indi_connect_button_);
     indi_buttons_row->addWidget(indi_server_button_);
 
-    auto* indi_layout = new QVBoxLayout(indi_group);
-    indi_layout->addWidget(new QLabel(QStringLiteral("Perfil:"), indi_group));
+    auto* indi_layout = new QVBoxLayout(indi_group_);
+    indi_layout->addWidget(new QLabel(QStringLiteral("Perfil:"), indi_group_));
     indi_layout->addLayout(indi_profile_row);
     indi_layout->addLayout(indi_buttons_row);
     indi_layout->addWidget(indi_status_label_);
+    indi_layout->addWidget(park_button_);
 
     // --- Botones manuales N/S/E/O en disposición de cruz ---
     const auto make_manual = [this](const QString& text, const QString& name, const QString& tip,
@@ -278,13 +279,12 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     // --- Layout ---
     auto* layout = new QVBoxLayout(this);
     layout->addLayout(make_row(QStringLiteral("&Origen:"), origin_combo_));
-    layout->addWidget(indi_group);
+    layout->addWidget(indi_group_);
     layout->addWidget(calibrate_button_);
     layout->addWidget(calib_label_);
     layout->addWidget(auto_button_);
     layout->addWidget(status_label_);
     layout->addLayout(manual_grid);
-    layout->addWidget(park_button_);
     layout->addLayout(make_row(QStringLiteral("&Agresividad:"), aggressiveness_spin_));
     layout->addLayout(make_row(QStringLiteral("&Zona muerta:"), dead_zone_spin_));
     layout->addLayout(make_row(QStringLiteral("Pulso &máximo:"), max_pulse_spin_));
@@ -317,14 +317,14 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     QWidget::setTabOrder(profile_combo_, edit_profiles_button_);
     QWidget::setTabOrder(edit_profiles_button_, indi_connect_button_);
     QWidget::setTabOrder(indi_connect_button_, indi_server_button_);
-    QWidget::setTabOrder(indi_server_button_, calibrate_button_);
+    QWidget::setTabOrder(indi_server_button_, park_button_);
+    QWidget::setTabOrder(park_button_, calibrate_button_);
     QWidget::setTabOrder(calibrate_button_, auto_button_);
     QWidget::setTabOrder(auto_button_, north_button_);
     QWidget::setTabOrder(north_button_, west_button_);
     QWidget::setTabOrder(west_button_, east_button_);
     QWidget::setTabOrder(east_button_, south_button_);
-    QWidget::setTabOrder(south_button_, park_button_);
-    QWidget::setTabOrder(park_button_, aggressiveness_spin_);
+    QWidget::setTabOrder(south_button_, aggressiveness_spin_);
     QWidget::setTabOrder(aggressiveness_spin_, dead_zone_spin_);
     QWidget::setTabOrder(dead_zone_spin_, max_pulse_spin_);
     QWidget::setTabOrder(max_pulse_spin_, interval_spin_);
@@ -349,6 +349,7 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     add_manual_shortcut(Qt::Key_Left, camera::GuideDirection::West);
 
     updateControlsEnabled();
+    updateIndiVisibility();
 }
 
 void GuidePanel::setTheme(Theme /*theme*/) {
@@ -497,6 +498,16 @@ void GuidePanel::updateIndiControls() {
                                                       : QStringLiteral("Arrancar indiserver"));
 }
 
+void GuidePanel::updateIndiVisibility() {
+    // El bloque "Montura INDI" (perfiles, conexion, indiserver, estado y
+    // Aparcar) solo aplica con el origen INDI: se oculta con Mock o Desactivado
+    // para liberar espacio vertical y el layout colapsa el hueco. park_button_
+    // vive dentro del grupo, asi que se oculta y deshabilita con el.
+    indi_group_->setVisible(origin_ == core::GuideOrigin::Indi);
+    updateGeometry();
+    adjustSize();
+}
+
 bool GuidePanel::originActive() const noexcept {
     return origin_ == core::GuideOrigin::Mock || origin_ == core::GuideOrigin::Indi;
 }
@@ -545,6 +556,7 @@ void GuidePanel::onOriginChanged() {
     abortCalibration(QStringLiteral("cancelada (cambio de origen)"));
     stopAutoguide();
     origin_ = origin;
+    updateIndiVisibility();
     updateControlsEnabled();
     updateMockDrift();
     if (on_origin_changed_) {

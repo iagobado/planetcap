@@ -28,10 +28,13 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QEvent>
+#include <QFrame>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSizePolicy>
 #include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
@@ -74,6 +77,9 @@ MainWindow::MainWindow(camera::ICamera& camera,
       theme_(theme) {
     setWindowTitle(QStringLiteral("PlanetCap — Preview"));
     resize(1100, 720);
+    // Minimo razonable para portatiles (p. ej. 1024x700): por debajo de esto el
+    // panel derecho se desbordaria; se permite redimensionar a lo grande.
+    setMinimumSize(840, 560);
 
     preview_widget_ = new PreviewWidget(this);
     histogram_widget_ = new HistogramWidget(this);
@@ -94,12 +100,25 @@ MainWindow::MainWindow(camera::ICamera& camera,
     focus_panel_ = new FocusPanel(right);
     adc_panel_ = new AdcPanel(right);
     guide_panel_ = new GuidePanel(right);
+    // Cada pestana se envuelve en un QScrollArea sin marco con scroll vertical
+    // automatico (sin barra horizontal): en ventanas pequenas nunca se cortan
+    // controles y siempre se puede desplazar el contenido si falta altura.
+    const auto wrap_in_scroll = [](QWidget* content) {
+        auto* scroll = new QScrollArea;
+        scroll->setWidget(content);
+        scroll->setWidgetResizable(true);
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        scroll->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+        return scroll;
+    };
+
     auto* tabs = new QTabWidget(right);
     tabs->setDocumentMode(true);
-    tabs->addTab(grab_panel_, QStringLiteral("Grab"));
-    tabs->addTab(focus_panel_, QStringLiteral("Foco"));
-    tabs->addTab(adc_panel_, QStringLiteral("ADC"));
-    tabs->addTab(guide_panel_, QStringLiteral("Guía"));
+    tabs->addTab(wrap_in_scroll(grab_panel_), QStringLiteral("Grab"));
+    tabs->addTab(wrap_in_scroll(focus_panel_), QStringLiteral("Foco"));
+    tabs->addTab(wrap_in_scroll(adc_panel_), QStringLiteral("ADC"));
+    tabs->addTab(wrap_in_scroll(guide_panel_), QStringLiteral("Guía"));
     tabs->setAccessibleName(QStringLiteral("Herramientas"));
     right_layout->addWidget(tabs, 1);
 
@@ -193,6 +212,12 @@ MainWindow::MainWindow(camera::ICamera& camera,
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({780, 320});
+    // El preview conserva la prioridad (stretch 3:1) y ningun panel puede
+    // colapsarse; con minimos razonables el preview no queda aplastado y el
+    // panel derecho no se corta al redimensionar.
+    splitter->setChildrenCollapsible(false);
+    preview_widget_->setMinimumSize(320, 240);
+    right->setMinimumWidth(300);
     setCentralWidget(splitter);
 
     // Barra superior con el conmutador de tema (Oscuro <-> Rojo nocturno).

@@ -17,6 +17,7 @@
 
 class QComboBox;
 class QDoubleSpinBox;
+class QGroupBox;
 class QLabel;
 class QPushButton;
 class QSpinBox;
@@ -47,7 +48,8 @@ namespace planetcap::ui {
 // INDI" con selector de perfil, edición de perfiles, conectar/desconectar y
 // arrancar/detener indiserver. Con origen INDI los pulsos (manuales,
 // calibración y auto-guiado) se emiten por on_pulse_ hacia el IndiMountGuider;
-// el botón "Aparcar" se habilita solo con la montura INDI conectada.
+// el botón "Aparcar" se habilita solo con la montura INDI conectada. El grupo
+// completo (incluido "Aparcar") solo se muestra cuando el origen es INDI.
 //
 // Thread-safety: solo hilo GUI. addCentroid() no reserva memoria (guarda el
 // último centroide en un std::optional preexistente).
@@ -125,6 +127,7 @@ private:
     void updateControlsEnabled();
     void updateMockDrift();
     void updateIndiControls();
+    void updateIndiVisibility();
     void emitPulse(camera::GuideDirection dir, uint32_t ms);
     [[nodiscard]] bool originActive() const noexcept;
     [[nodiscard]] core::GuiderConfig currentConfig() const;
@@ -135,6 +138,7 @@ private:
     QPushButton* calibrate_button_{nullptr};
     QPushButton* auto_button_{nullptr};
     QPushButton* park_button_{nullptr};
+    QGroupBox* indi_group_{nullptr};
     QComboBox* profile_combo_{nullptr};
     QPushButton* edit_profiles_button_{nullptr};
     QPushButton* indi_connect_button_{nullptr};

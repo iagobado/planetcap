@@ -247,3 +247,42 @@ QCheckBox::indicator:disabled {
     background-color: #1a0505;
     border: 1px solid #3a0a0a;
 }
+
+QScrollArea {
+    background: transparent;
+    border: none;
+}
+
+/* El viewport y el widget contenido heredan el fondo para no pintar un recuadro
+   blanco/gris en ningun tema. */
+QScrollArea > QWidget > QWidget {
+    background: transparent;
+}
+
+QScrollBar:vertical {
+    background: #140000;
+    width: 10px;
+    margin: 0;
+    border: none;
+}
+
+QScrollBar::handle:vertical {
+    background: #661111;
+    border-radius: 5px;
+    min-height: 24px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #8a2020;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0;
+    background: none;
+}
+
+QScrollBar::add-page:vertical,
+QScrollBar::sub-page:vertical {
+    background: none;
+}
