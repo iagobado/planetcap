@@ -62,6 +62,12 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Precondiciones/salida:** devuelve `std::nullopt` si no hay píxeles sobre el umbral, si hay menos de `min_pixels` (por defecto 4, evita confundir píxel caliente/ruido con señal) o si el span es corto.
 - **Notas:** *allocation-free* (varias pasadas sin buffers temporales), función pura/thread-safe; sin Qt/OpenGL.
 
+### `AdcSeparation` (struct) + `compute_adc_separation_rgb8` (función)
+- **Ruta:** `include/planetcap/core/adc.hpp` (header-only, inline)
+- **Propósito:** medir la dispersión atmosférica entre los canales Rojo y Azul de un frame RGB8 (3 bytes/píxel intercalados R,G,B). `AdcSeparation { Centroid r, g, b; double dx, dy; double distance_px; double angle_deg; }`, con `dx = b.x − r.x`, `dy = b.y − r.y`, `distance_px = hypot(dx, dy)` y `angle_deg` de `atan2(dy, dx)` normalizado a `[0, 360)` (0° = azul a la derecha del rojo, 90° = azul debajo).
+- **Implementación:** reutiliza el núcleo `detail::compute_centroid_impl` de `centroid.hpp` sobre cada canal (mismo umbral automático `media + 2.5·σ` si `threshold == 0` y mismo `min_pixels`). G es informativo: si no tiene señal se deja a cero y no invalida el resultado.
+- **Precondiciones/salida:** `std::nullopt` si `width/height == 0`, si el span es menor que `width*height*3`, o si R o B no alcanzan `min_pixels`. *Allocation-free*, función pura/thread-safe; sin Qt/OpenGL.
+
 ### `GuideVector`, `GuiderConfig`, `CalibrationMeasurement`, `GuiderCalibration`, `GuideCorrection` (structs) + `GuideOrigin` (enum)
 - **Ruta:** `include/planetcap/core/guider.hpp` (header-only, inline)
 - **Propósito:** tipos y matemática del guiado planetario por centroide.
@@ -118,10 +124,10 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `MockCamera`
 - **Ruta:** `include/planetcap/camera/mock_camera.hpp`
-- **Propósito:** cámara virtual para tests/UI; genera un disco planetario oscilante en Mono8 (640×480 por defecto).
-- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`; `set_blur_radius(uint32_t)`/`get_blur_radius()` para **desenfoque simulado** (0 = borde duro original; >0 = borde radial suave de esa anchura en px) usado por el slider de la pestaña Foco; `set_center_offset(dx,dy)`/`nudge_center(dx,dy)`/`center_offset_x()/y()` para **desplazar el disco** (simula deriva y pulsos de guiado; por defecto `(0,0)`); `set_drift_enabled(bool)`/`drift_enabled()` para **congelar la oscilación** simulada (por defecto `true`; el panel Guía la congela durante calibración/auto-guiado).
-- **Concurrencia:** `blur_radius_` (`std::atomic<uint32_t>`), `offset_x_`/`offset_y_` (`std::atomic<int32_t>`) y `drift_enabled_` (`std::atomic<bool>`) en `memory_order_relaxed`: la UI los cambia mientras el hilo de captura ejecuta `grab_frame` (se leen una vez por frame).
-- **Memoria:** sin *allocations* en `grab_frame` (el desenfoque se dibuja con borde suave, sin buffers temporales).
+- **Propósito:** cámara virtual para tests/UI; genera un disco planetario oscilante en Mono8 (640×480 por defecto) o RGB24.
+- **API:** implementa `ICamera`; `grab_frame` dibuja en el buffer y rellena `FrameHeader` con `steady_clock`; `set_pixel_format()` acepta `Mono8` y `RGB24` (rechaza el resto); `set_blur_radius(uint32_t)`/`get_blur_radius()` para **desenfoque simulado** (0 = borde duro original; >0 = borde radial suave de esa anchura en px) usado por el slider de la pestaña Foco; `set_center_offset(dx,dy)`/`nudge_center(dx,dy)`/`center_offset_x()/y()` para **desplazar el disco** (simula deriva y pulsos de guiado; por defecto `(0,0)`); `set_drift_enabled(bool)`/`drift_enabled()` para **congelar la oscilación** simulada (por defecto `true`; el panel Guía la congela durante calibración/auto-guiado); `set_dispersion_px(int32_t)`/`get_dispersion_px()` para **dispersión simulada** en RGB24 (el disco rojo se desplaza −d y el azul +d en X, verde centrado ⇒ separación R–B = 2·d px a 0°; los centros se calculan en `int32_t` con signo para evitar desbordamientos en los bordes).
+- **Concurrencia:** `blur_radius_` (`std::atomic<uint32_t>`), `offset_x_`/`offset_y_` (`std::atomic<int32_t>`), `dispersion_px_` (`std::atomic<int32_t>`) y `drift_enabled_` (`std::atomic<bool>`) en `memory_order_relaxed`: la UI los cambia mientras el hilo de captura ejecuta `grab_frame` (se leen una vez por frame).
+- **Memoria:** sin *allocations* en `grab_frame` (el desenfoque se dibuja con borde suave, sin buffers temporales; `bytes_per_pixel` es 1 en Mono8 y 3 en RGB24).
 
 ### `MockMountGuider`
 - **Ruta:** `include/planetcap/camera/mock_mount_guider.hpp`
@@ -150,9 +156,10 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `PreviewController`
 - **Ruta:** `src/ui/preview_controller.hpp/.cpp`
-- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma, **métrica de nitidez** y **centroide** del planeta, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
-- **API:** `start()`, `stop()`, `snapshot()` → `QString`; constructor con callbacks `std::function<void(const Stats&)> on_stats`, `std::function<void(double)> on_focus` y `std::function<void(const std::optional<core::Centroid>&)> on_centroid`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
-- **Memoria:** buffer `frame_` pre-dimensionado y `bins_` de 256 → *allocation-free* por tick; nitidez y centroide se calculan sobre el mismo span Mono8 (fuera del hilo de captura). Hilo GUI.
+- **Propósito:** único lector del `PreviewBuffer` (tick ~30 Hz con `QTimer`): lee el último frame, calcula histograma, **métrica de nitidez**, **centroide** del planeta y (en RGB24) **separación R–B** para el asistente ADC, lo sube al `PreviewWidget` y al `HistogramWidget`, y publica métricas (`Stats`) cada ~250 ms; genera snapshots PNG.
+- **Formatos:** acepta Mono8 (`bytes_per_pixel == 1`) y RGB24 (`== 3`). En RGB24 mide la dispersión sobre el frame original (`compute_adc_separation_rgb8`) y convierte a luma BT.601 en `luma_`; el resto del pipeline (histograma, nitidez, centroide, preview `GL_RED`, snapshots) trabaja sobre la luma. En Mono8 emite `std::nullopt` por `on_adc`.
+- **API:** `start()`, `stop()`, `snapshot()` → `QString`; constructor con callbacks `std::function<void(const Stats&)> on_stats`, `std::function<void(double)> on_focus`, `std::function<void(const std::optional<core::Centroid>&)> on_centroid` y `std::function<void(const std::optional<core::AdcSeparation>&)> on_adc`; `struct Stats` (`capture_fps`, `render_fps`, `ring_usage_percent`, `ring_size`, `ring_capacity`, `grabbed`, `written`, `dropped`, `grab_errors`, `write_errors`).
+- **Memoria:** buffers `frame_` y `luma_` (`max_frame_bytes()` y `max_frame_bytes()/3`) pre-dimensionados y `bins_` de 256 → *allocation-free* por tick; `processMonoFrame()` concentra histograma/nitidez/centroide/subida. Hilo GUI.
 
 ### `HistogramWidget`
 - **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
@@ -182,6 +189,18 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Propósito:** sparkline `QPainter` de la evolución temporal de la nitidez; buffer circular pre-asignado de 512 muestras (sin allocations por tick) y auto-escala Y entre 0 y el máximo visible.
 - **API:** `pushSample(double)` (valores negativos/NaN → 0), `reset()`, `setTheme(Theme)`, `sampleCount()`. Colores por tema (Dark fondo `#121212`/línea `#DC3C3C`; NightRed fondo `#050000`/línea `#C03030`). Hilo GUI.
 
+### `AdcIndicator`
+- **Ruta:** `src/ui/adc_indicator.hpp/.cpp`
+- **Propósito:** diana visual del asistente ADC dibujada con `QPainter`: retícula (cruz central + anillo) y puntos R/G/B proyectados con auto-escala (mínimo de referencia 2 px) y vector de separación R→B. G actúa de referencia cuando tiene señal; si no, el centro es el punto medio R–B.
+- **API:** `setSeparation(const std::optional<core::AdcSeparation>&)`, `clear()`, `setTheme(Theme)` (NightRed: tonos rojos/oscuros, sin blancos ni azules brillantes).
+- **Notas:** hilo GUI; `setSeparation()`/`clear()` no reservan memoria (solo copian el struct y repintan). `setAccessibleName`/`setToolTip`.
+
+### `AdcPanel`
+- **Ruta:** `src/ui/adc_panel.hpp/.cpp`
+- **Propósito:** pestaña **ADC** del panel derecho: lectura de la separación R–B (`Separación R–B`, `Δx`, `Δy`, `Ángulo`), `AdcIndicator`, aviso de modo Mono8 y, solo con `MockCamera`, checkbox **"Modo color (RGB8)"** y slider **"Dispersión simulada"** (0–8 px por canal).
+- **API:** `setSample(const std::optional<core::AdcSeparation>&)` (`std::nullopt` ⇒ "—" y diana limpia), `setTheme(Theme)`, `setColorAvailable(bool)`, `showTestControls(bool visible, int32_t initial_dispersion)`, `setColorModeChecked(bool)` (con `QSignalBlocker`, para revertir el checkbox sin re-disparar el callback), `setOnDispersionChanged(std::function<void(int32_t)>)`, `setOnColorModeChanged(std::function<void(bool)>)`.
+- **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` en etiquetas, indicador, checkbox y slider; `setTabOrder` checkbox → slider; mnemonic en la etiqueta del slider. Hilo GUI; `setSample()` no reserva memoria (actualiza etiquetas y repinta).
+
 ### `FocusPanel`
 - **Ruta:** `src/ui/focus_panel.hpp/.cpp`
 - **Propósito:** pestaña **Foco** del panel derecho: valor de nitidez actual, pico desde el último reset, botón "Reset pico", gráfica `FocusGraph` y slider opcional de desenfoque simulado (visible solo con `MockCamera`).
@@ -202,23 +221,24 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Ruta:** `src/ui/main_window.hpp/.cpp`
 - **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + `QTabWidget` (pestaña **Grab** bajo el histograma) + barra de estado con el progreso de la cola de captura.
 - **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`; `~MainWindow()` y `closeEvent()` para cierre seguro.
-- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget`, `PreviewWidget`, `FocusPanel` y `GuidePanel`.
-- **Pestañas:** el `QTabWidget` aloja `GrabPanel` ("Grab"), `FocusPanel` ("Foco") y `GuidePanel` ("Guía"). El foco se alimenta del callback `on_focus` de `PreviewController` → `FocusPanel::addSample()`; el centroide, de `on_centroid` → `GuidePanel::addCentroid()`. Si la cámara es una `MockCamera` (`dynamic_cast`, acotado a simulación), se muestra su slider de desenfoque (`set_blur_radius`), se crea un `MockMountGuider` (dueño: `std::unique_ptr<camera::MockMountGuider> mount_guider_`) y se conectan `GuidePanel::setOnPulse` → `MockMountGuider::pulse` y `setOnDriftEnabled` → `MockCamera::set_drift_enabled`; el nuevo ROI se comunica al panel con `GuidePanel::setRoi()`.
+- **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget`, `PreviewWidget`, `FocusPanel`, `AdcPanel` y `GuidePanel`.
+- **Pestañas:** el `QTabWidget` aloja `GrabPanel` ("Grab"), `FocusPanel` ("Foco"), `AdcPanel` ("ADC") y `GuidePanel` ("Guía"). El foco se alimenta del callback `on_focus` de `PreviewController` → `FocusPanel::addSample()`; el centroide, de `on_centroid` → `GuidePanel::addCentroid()`; la dispersión R–B, de `on_adc` → `AdcPanel::setSample()`. Si la cámara es una `MockCamera` (`dynamic_cast`, acotado a simulación), se muestra su slider de desenfoque (`set_blur_radius`), se crea un `MockMountGuider` (dueño: `std::unique_ptr<camera::MockMountGuider> mount_guider_`) y se conectan `GuidePanel::setOnPulse` → `MockMountGuider::pulse` y `setOnDriftEnabled` → `MockCamera::set_drift_enabled`; además se habilitan los controles ADC (`showTestControls`, `set_dispersion_px`, callback del checkbox → `applyColorMode`). El nuevo ROI se comunica al panel con `GuidePanel::setRoi()`.
 - **Controles de preview:** en la `QToolBar` superior, botones exclusivos `Fit`/`100%`/`200%` (`QButtonGroup` → `PreviewWidget::setZoomMode`), botón checkable `Retícula` (`setReticleVisible`) y botón `ROI Máx` (`applyFullRoi`); orden de tabulación encadenado tras el conmutador de tema.
 - **Orden de foco del panel derecho:** encadena `ControlPanel::lastFocusWidget()` (Snapshot PNG) → `tabs->tabBar()` con `QWidget::setTabOrder`; el `QTabWidget` enlaza internamente la barra de pestañas con el contenido de la pestaña activa (Tab baja a los controles interiores y, agotada la página, vuelve a la barra). Los controles deshabilitados (límite/secuencia en modo Libre, casilla de aparcado, botón Aparcar) se omiten correctamente en la navegación.
 - **ROI seguro:** `applyRoi(x,y,w,h)` traduce coordenadas locales del frame a absolutas sumando el offset del ROI actual, redondea `x,y,w,h` a múltiplos de 2 (sensores Bayer), valida contra `CameraInfo::max_width/max_height` y aplica el cambio con `engine_.stop()` → `camera_.set_roi()` → `engine_.start()` (evita la data race de `set_roi` frente a `grab_frame`). `applyFullRoi()` restablece el ROI completo del sensor. Durante grabación/secuencia el cambio se rechaza con un mensaje en la barra de estado.
-- **Rec/Stop (`ActiveCapture { None, Libre, Sequence }`):** en modo **Libre** hace `stop()` → crea la carpeta y abre `SerWriter` → `set_writer()` → `start()` sobre la ruta automática `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_000.ser`. En modo **Único/Secuencia** construye una `CaptureSequence` (`buildSequence()`), la valida y la ejecuta en un `core::SequenceRunner` sobre un `std::jthread`; el preview se reanuda al terminar (`camera.start_capture()` + `engine.start()` con `NullWriter`).
+- **Modo color ADC:** `applyColorMode(bool)` cambia `Mono8`↔`RGB24` con `engine_.stop()` → `camera_.set_pixel_format()` → `engine_.start()` (el formato lo lee el hilo productor), actualiza `AdcPanel::setColorAvailable()` y sincroniza el checkbox. Durante grabación/secuencia se rechaza con aviso y se revierte el checkbox (`AdcPanel::setColorModeChecked()` con `QSignalBlocker`).
+- **Rec/Stop (`ActiveCapture { None, Libre, Sequence }`):** en modo **Libre** hace `stop()` → crea la carpeta y abre `SerWriter` → `set_writer()` → `start()` sobre la ruta automática `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_000.ser`. En modo **Único/Secuencia** construye una `CaptureSequence` (`buildSequence()`), la valida y la ejecuta en un `core::SequenceRunner` sobre un `std::jthread`; el preview se reanuda al terminar (`camera.start_capture()` + `engine.start()` con `NullWriter`). `startRecording()` exige `Mono8` y rechaza la grabación en RGB24 con un mensaje en la barra de estado (el SER libre se abre como Mono8).
 - **Cola/secuencia:** `QTimer` (~200 ms) → `onSequencePoll()` actualiza la barra de estado (`Cola: i/total (mm:ss)`), une el hilo y restaura el preview al completar/detener/fallar. `stopSequence()` señaliza `request_stop()`; `closeEvent()`/`~MainWindow()` hacen `request_stop()` + `join()` para no cortar a medias el SER. `runner_` se declara antes que `sequence_thread_` (el `jthread` se une antes de liberar el runner).
 - **Atajos:** **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`. Se gestionan con un `eventFilter` instalado sobre `qApp` (`MainWindow::eventFilter`, no `QShortcut`) que solo actúa cuando `QApplication::activeWindow() == this` y el foco no está en un control interactivo (`hasInteractiveFocus()`: `QAbstractButton`, `QLineEdit`, `QAbstractSpinBox`, `QComboBox`, `QSlider`, `QTabBar`, `QAbstractItemView`) e ignora la autorepetición; así, p. ej., con foco en un botón N/S/E/O, **Espacio** pulsa el botón y no inicia/para la grabación.
 - **Estado:** etiquetas FPS/ring/dropped/errores; `queue_label_` persistente en la `QStatusBar`. Mientras hay captura activa deshabilita `GrabPanel`.
 - **Notas:** no posee los objetos de core (viven más que la ventana). Hilo GUI para la UI; el `SequenceRunner` corre en su `std::jthread`.
 
 ### `main` (`src/ui/main.cpp`)
-- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, instancia `ThemeManager` y aplica el tema inicial (`Dark` por defecto; `--theme nightred` para arrancar en rojo nocturno), monta cámara/ring/writers/preview/engine, muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
+- **Propósito:** punto de entrada: fija `QSurfaceFormat` 3.3 Core, crea `QApplication`, instancia `ThemeManager` y aplica el tema inicial (`Dark` por defecto; `--theme nightred` para arrancar en rojo nocturno), monta cámara/ring/writers/preview/engine (ring y preview dimensionados a 3 bytes/píxel para admitir RGB24 del asistente ADC), muestra `MainWindow`, arranca el motor y hace cierre ordenado en `aboutToQuit`. Flag `--smoke` para el smoke test headless (auto-cierre a 500 ms).
 
 ## Tests por módulo (`tests/`)
 - `test_ring_buffer.cpp` → `RingBufferTest` (`FrameRingBuffer`: orden, drop, `capacity()`).
-- `test_mock_camera.cpp` → `MockCameraTest` (`MockCamera`, incl. desenfoque simulado y su efecto en la métrica de foco).
+- `test_mock_camera.cpp` → `MockCameraTest` + `AdcTest` (`MockCamera`, incl. desenfoque simulado y su efecto en la métrica de foco, y modo RGB24 con dispersión simulada medido con `compute_adc_separation_rgb8`).
 - `test_ser_writer.cpp` → `SerWriterTest` (`SerWriter`).
 - `test_frame_writer.cpp` → `NullWriterTest` + `FrameWriterInterfaceTest` (`NullWriter`, `IFrameWriter`).
 - `test_preview_buffer.cpp` → `PreviewBufferTest` (`PreviewBuffer`, incl. estrés sin *tearing*).

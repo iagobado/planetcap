@@ -47,7 +47,10 @@ int main(int argc, char** argv) {
     camera.start_capture();
 
     const planetcap::camera::Roi roi = camera.get_roi();
-    const std::size_t frame_bytes = static_cast<std::size_t>(roi.width) * roi.height;
+    // 3 bytes por píxel: el asistente ADC puede pedir a la MockCamera frames
+    // RGB24 en caliente, así que ring y preview se dimensionan para el peor caso.
+    const std::size_t frame_bytes =
+        static_cast<std::size_t>(roi.width) * roi.height * 3U;
 
     planetcap::core::FrameRingBuffer ring(64, frame_bytes);
     planetcap::core::NullWriter null_writer;

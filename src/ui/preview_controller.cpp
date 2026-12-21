@@ -11,19 +11,21 @@
 #include <QDir>
 #include <QImage>
 
+#include <limits>
 #include <span>
 
 namespace planetcap::ui {
 
-PreviewController::PreviewController(core::PreviewBuffer& preview,
-                                     core::FrameRingBuffer& ring,
-                                     core::CaptureEngine& engine,
-                                     PreviewWidget& preview_widget,
-                                     HistogramWidget& histogram_widget,
-                                     std::function<void(const Stats&)> on_stats,
-                                     std::function<void(double)> on_focus,
-                                     std::function<void(const std::optional<core::Centroid>&)>
-                                         on_centroid)
+PreviewController::PreviewController(
+    core::PreviewBuffer& preview,
+    core::FrameRingBuffer& ring,
+    core::CaptureEngine& engine,
+    PreviewWidget& preview_widget,
+    HistogramWidget& histogram_widget,
+    std::function<void(const Stats&)> on_stats,
+    std::function<void(double)> on_focus,
+    std::function<void(const std::optional<core::Centroid>&)> on_centroid,
+    std::function<void(const std::optional<core::AdcSeparation>&)> on_adc)
     : preview_(preview),
       ring_(ring),
       engine_(engine),
@@ -32,7 +34,9 @@ PreviewController::PreviewController(core::PreviewBuffer& preview,
       on_stats_(std::move(on_stats)),
       on_focus_(std::move(on_focus)),
       on_centroid_(std::move(on_centroid)),
+      on_adc_(std::move(on_adc)),
       frame_(preview.max_frame_bytes(), 0),
+      luma_(preview.max_frame_bytes() / 3, 0),
       window_start_(std::chrono::steady_clock::now()) {
     timer_.setInterval(33); // ~30 Hz de refresco de UI
     QObject::connect(&timer_, &QTimer::timeout, &timer_, [this] { tick(); });
@@ -56,26 +60,38 @@ void PreviewController::stop() {
 void PreviewController::tick() {
     core::FrameHeader header{};
     if (preview_.try_read(header, frame_)) {
-        const bool mono8 = (header.bytes_per_pixel == 1) && header.width > 0 && header.height > 0;
+        const bool has_dims = header.width > 0 && header.height > 0;
+        const bool mono8 = has_dims && header.bytes_per_pixel == 1;
+        const bool rgb24 = has_dims && header.bytes_per_pixel == 3;
         if (mono8) {
             const std::size_t nbytes = static_cast<std::size_t>(header.width) * header.height;
             if (nbytes <= frame_.size()) {
-                const std::span<const uint8_t> span(frame_.data(), nbytes);
-                core::compute_histogram_mono8(span, bins_);
-                histogram_widget_.setHistogram(bins_);
-                const double focus =
-                    core::compute_focus_metric_mono8(span, header.width, header.height);
-                if (on_focus_) {
-                    on_focus_(focus);
+                processMonoFrame(header, std::span<const uint8_t>(frame_.data(), nbytes));
+                if (on_adc_) {
+                    on_adc_(std::nullopt);
                 }
-                if (on_centroid_) {
-                    on_centroid_(
-                        core::compute_centroid_mono8(span, header.width, header.height));
+            }
+        } else if (rgb24) {
+            const std::size_t pixels = static_cast<std::size_t>(header.width) * header.height;
+            if (pixels <= (std::numeric_limits<std::size_t>::max() / 3)) {
+                const std::size_t nbytes = pixels * 3;
+                if (nbytes <= frame_.size() && pixels <= luma_.size()) {
+                    const std::span<const uint8_t> rgb(frame_.data(), nbytes);
+                    if (on_adc_) {
+                        on_adc_(core::compute_adc_separation_rgb8(rgb, header.width,
+                                                                  header.height));
+                    }
+                    // Conversión RGB → luma (BT.601) en el buffer scratch, para
+                    // reutilizar histograma/nitidez/centroide/preview (GL_RED).
+                    for (std::size_t i = 0; i < pixels; ++i) {
+                        const uint32_t r = rgb[i * 3 + 0];
+                        const uint32_t g = rgb[i * 3 + 1];
+                        const uint32_t b = rgb[i * 3 + 2];
+                        luma_[i] = static_cast<uint8_t>(
+                            (299U * r + 587U * g + 114U * b + 500U) / 1000U);
+                    }
+                    processMonoFrame(header, std::span<const uint8_t>(luma_.data(), pixels));
                 }
-                preview_widget_.uploadFrame(header.width, header.height, span);
-                last_header_ = header;
-                last_valid_ = true;
-                ++rendered_in_window_;
             }
         }
     }
@@ -111,14 +127,44 @@ void PreviewController::tick() {
     }
 }
 
+void PreviewController::processMonoFrame(const core::FrameHeader& header,
+                                         std::span<const uint8_t> mono) {
+    core::compute_histogram_mono8(mono, bins_);
+    histogram_widget_.setHistogram(bins_);
+    const double focus =
+        core::compute_focus_metric_mono8(mono, header.width, header.height);
+    if (on_focus_) {
+        on_focus_(focus);
+    }
+    if (on_centroid_) {
+        on_centroid_(core::compute_centroid_mono8(mono, header.width, header.height));
+    }
+    preview_widget_.uploadFrame(header.width, header.height, mono);
+    last_header_ = header;
+    last_valid_ = true;
+    ++rendered_in_window_;
+}
+
 QString PreviewController::snapshot() {
     if (!last_valid_) {
         return {};
     }
     const int w = static_cast<int>(last_header_.width);
     const int h = static_cast<int>(last_header_.height);
-    const std::size_t nbytes = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    if (w <= 0 || h <= 0 || nbytes > frame_.size()) {
+    const std::size_t pixels =
+        static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+    if (w <= 0 || h <= 0) {
+        return {};
+    }
+
+    // El snapshot siempre es un PNG en escala de grises: en Mono8 lee `frame_`
+    // y en RGB24 lee la luma ya convertida en `luma_`.
+    const uint8_t* mono = nullptr;
+    if (last_header_.bytes_per_pixel == 1 && pixels <= frame_.size()) {
+        mono = frame_.data();
+    } else if (last_header_.bytes_per_pixel == 3 && pixels <= luma_.size()) {
+        mono = luma_.data();
+    } else {
         return {};
     }
 
@@ -127,7 +173,7 @@ QString PreviewController::snapshot() {
                                  QStringLiteral("yyyyMMdd-HHmmss-zzz")));
     const QString path = QDir::current().filePath(name);
 
-    const QImage image(frame_.data(), w, h, w, QImage::Format_Grayscale8);
+    const QImage image(mono, w, h, w, QImage::Format_Grayscale8);
     if (!image.save(path, "PNG")) {
         return {};
     }

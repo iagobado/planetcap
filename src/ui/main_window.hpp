@@ -38,6 +38,7 @@ class PreviewWidget;
 class HistogramWidget;
 class GrabPanel;
 class FocusPanel;
+class AdcPanel;
 class GuidePanel;
 
 // Ventana principal de PlanetCap (MVP): preview OpenGL central + panel de
@@ -94,6 +95,9 @@ private:
     void applyRoi(int x, int y, int w, int h);
     // Vuelve al ROI completo del sensor (acción "ROI Máx").
     void applyFullRoi();
+    // Cambia entre Mono8 y RGB24 (modo color del asistente ADC) deteniendo y
+    // reiniciando el motor; se rechaza durante una grabación/secuencia.
+    void applyColorMode(bool color);
 
     // True si el widget con foco es un control que debe recibir la tecla
     // (botón, campo de texto, spin box, combo, slider, barra de pestañas o
@@ -116,6 +120,7 @@ private:
     ControlPanel* control_panel_{nullptr};
     GrabPanel* grab_panel_{nullptr};
     FocusPanel* focus_panel_{nullptr};
+    AdcPanel* adc_panel_{nullptr};
     GuidePanel* guide_panel_{nullptr};
     QPushButton* theme_button_{nullptr};
     QButtonGroup* zoom_group_{nullptr};

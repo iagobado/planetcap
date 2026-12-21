@@ -1,5 +1,6 @@
 #include "main_window.hpp"
 
+#include "adc_panel.hpp"
 #include "focus_panel.hpp"
 #include "grab_panel.hpp"
 #include "guide_panel.hpp"
@@ -83,17 +84,19 @@ MainWindow::MainWindow(camera::ICamera& camera,
 
     grab_panel_ = new GrabPanel(right);
     focus_panel_ = new FocusPanel(right);
+    adc_panel_ = new AdcPanel(right);
     guide_panel_ = new GuidePanel(right);
     auto* tabs = new QTabWidget(right);
     tabs->setDocumentMode(true);
     tabs->addTab(grab_panel_, QStringLiteral("Grab"));
     tabs->addTab(focus_panel_, QStringLiteral("Foco"));
+    tabs->addTab(adc_panel_, QStringLiteral("ADC"));
     tabs->addTab(guide_panel_, QStringLiteral("Guía"));
     tabs->setAccessibleName(QStringLiteral("Herramientas"));
     right_layout->addWidget(tabs, 1);
 
     // Orden de foco explícito del panel derecho: ControlPanel (… -> Snapshot
-    // PNG) -> barra de pestañas (Grab / Foco / Guía). El QTabWidget encadena
+    // PNG) -> barra de pestañas (Grab / Foco / ADC / Guía). El QTabWidget encadena
     // internamente la barra con el contenido de la pestaña activa, de modo que
     // Tab baja a los controles interiores y, agotada la página, vuelve a la
     // barra de pestañas.
@@ -116,9 +119,19 @@ MainWindow::MainWindow(camera::ICamera& camera,
         guide_panel_->setOnDriftEnabled(
             [mock](bool enabled) { mock->set_drift_enabled(enabled); });
         guide_panel_->setOriginAvailability(true, false, false);
+
+        // Controles de simulación del asistente ADC: modo color (RGB24) y
+        // dispersión simulada. Solo tienen sentido con la MockCamera.
+        adc_panel_->showTestControls(true, mock->get_dispersion_px());
+        adc_panel_->setColorModeChecked(mock->get_pixel_format() == camera::PixelFormat::RGB24);
+        adc_panel_->setOnDispersionChanged(
+            [mock](int32_t px) { mock->set_dispersion_px(px); });
+        adc_panel_->setOnColorModeChanged([this](bool on) { applyColorMode(on); });
     } else {
         guide_panel_->setOriginAvailability(false, false, false);
+        adc_panel_->showTestControls(false, 0);
     }
+    adc_panel_->setColorAvailable(camera_.get_pixel_format() == camera::PixelFormat::RGB24);
     const camera::Roi initial_roi = camera_.get_roi();
     guide_panel_->setRoi(initial_roi.width, initial_roi.height);
 
@@ -221,6 +234,9 @@ MainWindow::MainWindow(camera::ICamera& camera,
         [this](double focus) { focus_panel_->addSample(focus); },
         [this](const std::optional<core::Centroid>& centroid) {
             guide_panel_->addCentroid(centroid);
+        },
+        [this](const std::optional<core::AdcSeparation>& separation) {
+            adc_panel_->setSample(separation);
         });
 
     control_panel_->setOnRecord([this] { startRecording(); });
@@ -314,6 +330,13 @@ bool MainWindow::hasInteractiveFocus() const {
 
 void MainWindow::startRecording() {
     if (active_capture_ != ActiveCapture::None) {
+        return;
+    }
+    // El modo color RGB8 es solo para probar el asistente ADC: la grabación
+    // libre abre el SER como Mono8, así que se exige volver a Mono8.
+    if (camera_.get_pixel_format() != camera::PixelFormat::Mono8) {
+        statusBar()->showMessage(
+            QStringLiteral("Desactiva \"Modo color (RGB8)\" para grabar"), 4000);
         return;
     }
     if (grab_panel_->mode() == GrabPanel::GrabMode::Libre) {
@@ -553,6 +576,7 @@ void MainWindow::updateTheme(Theme theme) {
     histogram_widget_->setTheme(theme);
     preview_widget_->setTheme(theme);
     focus_panel_->setTheme(theme);
+    adc_panel_->setTheme(theme);
     guide_panel_->setTheme(theme);
 }
 
@@ -647,6 +671,35 @@ void MainWindow::applyFullRoi() {
     control_panel_->setRoiLabel(full);
     guide_panel_->setRoi(full.width, full.height);
     statusBar()->showMessage(QStringLiteral("ROI máximo restablecido"), 3000);
+}
+
+void MainWindow::applyColorMode(bool color) {
+    if (active_capture_ != ActiveCapture::None) {
+        statusBar()->showMessage(
+            QStringLiteral("No se puede cambiar el modo color durante la grabación"), 3000);
+        // Revierte el checkbox sin re-disparar el callback (QSignalBlocker).
+        adc_panel_->setColorModeChecked(!color);
+        return;
+    }
+
+    // El formato de píxel lo lee el hilo productor en grab_frame: cambiarlo
+    // requiere detener el motor, igual que applyRoi().
+    engine_.stop();
+    const bool ok = camera_.set_pixel_format(
+        color ? camera::PixelFormat::RGB24 : camera::PixelFormat::Mono8);
+    (void)engine_.start();
+
+    const bool rgb = (camera_.get_pixel_format() == camera::PixelFormat::RGB24);
+    adc_panel_->setColorAvailable(rgb);
+    adc_panel_->setColorModeChecked(rgb);
+    if (!ok) {
+        statusBar()->showMessage(QStringLiteral("No se pudo cambiar el formato de píxel"), 3000);
+        return;
+    }
+    statusBar()->showMessage(
+        color ? QStringLiteral("Modo color RGB8 activado para el asistente ADC")
+              : QStringLiteral("Modo Mono8 restablecido"),
+        3000);
 }
 
 void MainWindow::onStats(const PreviewController::Stats& stats) {

@@ -106,9 +106,23 @@ public:
         return drift_enabled_.load(std::memory_order_relaxed);
     }
 
+    // Dispersión atmosférica simulada en píxeles (solo modo RGB24): el disco
+    // rojo se desplaza -d y el azul +d en X (el verde queda centrado), de modo
+    // que la separación R–B medida es 2*d px con ángulo 0°. Por defecto 0 (sin
+    // dispersión) y sin efecto en Mono8. Atómico (relaxed): lo modifica el hilo
+    // GUI mientras grab_frame lo lee en el hilo de captura.
+    void set_dispersion_px(int32_t px) noexcept {
+        dispersion_px_.store(px, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] int32_t get_dispersion_px() const noexcept {
+        return dispersion_px_.load(std::memory_order_relaxed);
+    }
+
     bool set_pixel_format(PixelFormat format) override {
-        if (format != PixelFormat::Mono8) {
-            return false; // Por simplicidad inicial, la mock genera Mono8
+        if (format != PixelFormat::Mono8 && format != PixelFormat::RGB24) {
+            // La mock genera Mono8 (preview) o RGB24 (prueba del asistente ADC).
+            return false;
         }
         format_ = format;
         return true;
@@ -133,12 +147,15 @@ public:
             return false;
         }
 
-        const std::size_t frame_bytes = static_cast<std::size_t>(roi_.width) * roi_.height;
+        const bool rgb = (format_ == PixelFormat::RGB24);
+        const std::size_t pixels = static_cast<std::size_t>(roi_.width) * roi_.height;
+        const std::size_t bpp = rgb ? 3U : 1U;
+        const std::size_t frame_bytes = pixels * bpp;
         if (out_buffer.size() < frame_bytes) {
             return false;
         }
 
-        // Fondo negro
+        // Fondo negro (5) en todos los canales.
         std::fill_n(out_buffer.data(), frame_bytes, static_cast<uint8_t>(5));
 
         // Dibujar un disco "planetario" que oscila suavemente. La oscilación
@@ -158,7 +175,39 @@ public:
         const float radius = static_cast<float>(std::min(roi_.width, roi_.height)) * 0.2F;
         const uint32_t blur = blur_radius_.load(std::memory_order_relaxed);
 
-        if (blur == 0) {
+        if (rgb) {
+            // Modo RGB24: tres discos, uno por canal. Rojo y azul se desplazan
+            // en sentidos opuestos según `dispersion_px_` (verde centrado). Los
+            // centros se calculan en int32_t con signo para evitar
+            // desbordamientos cerca de los bordes.
+            const int32_t center_x = static_cast<int32_t>(std::lround(cx));
+            const int32_t center_y = static_cast<int32_t>(std::lround(cy));
+            const int32_t disp = dispersion_px_.load(std::memory_order_relaxed);
+            const int32_t r_cx = center_x - disp;
+            const int32_t b_cx = center_x + disp;
+            const float r2 = radius * radius;
+            for (uint32_t y = 0; y < roi_.height; ++y) {
+                const int32_t iy = static_cast<int32_t>(y);
+                const float dy = static_cast<float>(iy - center_y);
+                uint8_t* row =
+                    out_buffer.data() + static_cast<std::size_t>(y) * roi_.width * 3U;
+                for (uint32_t x = 0; x < roi_.width; ++x) {
+                    const int32_t ix = static_cast<int32_t>(x);
+                    const float dxr = static_cast<float>(ix - r_cx);
+                    const float dxg = static_cast<float>(ix - center_x);
+                    const float dxb = static_cast<float>(ix - b_cx);
+                    if (dxr * dxr + dy * dy <= r2) {
+                        row[static_cast<std::size_t>(x) * 3U + 0U] = 220;
+                    }
+                    if (dxg * dxg + dy * dy <= r2) {
+                        row[static_cast<std::size_t>(x) * 3U + 1U] = 220;
+                    }
+                    if (dxb * dxb + dy * dy <= r2) {
+                        row[static_cast<std::size_t>(x) * 3U + 2U] = 220;
+                    }
+                }
+            }
+        } else if (blur == 0) {
             // Borde duro (comportamiento original, sin desenfoque).
             const float r2 = radius * radius;
             for (uint32_t y = 0; y < roi_.height; ++y) {
@@ -203,7 +252,7 @@ public:
             .timestamp_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count(),
             .width = roi_.width,
             .height = roi_.height,
-            .bytes_per_pixel = 1
+            .bytes_per_pixel = static_cast<uint32_t>(bpp)
         };
 
         return true;
@@ -222,6 +271,7 @@ private:
     std::atomic<int32_t> offset_x_{0};
     std::atomic<int32_t> offset_y_{0};
     std::atomic<bool> drift_enabled_{true};
+    std::atomic<int32_t> dispersion_px_{0};
 };
 
 } // namespace planetcap::camera
