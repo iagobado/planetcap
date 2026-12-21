@@ -6,6 +6,7 @@
 
 #include <functional>
 
+class QLabel;
 class QPushButton;
 class QSlider;
 class QSpinBox;
@@ -13,15 +14,15 @@ class QSpinBox;
 namespace planetcap::ui {
 
 // Panel de control de cámara para el MVP: ganancia y exposición con slider +
-// campo numérico sincronizados, ROI/formato de solo lectura y botones
+// campo numérico sincronizados, ROI/formato informativos y botones
 // Rec/Stop y Snapshot.
 //
 // Ganancia y exposición se aplican en vivo sobre ICamera; con la MockCamera no
 // compiten con grab_frame (no los lee en el hot path). La exposición usa un
 // slider logarítmico (1 µs .. 1 s) por su gran rango dinámico; la ganancia es
-// lineal (-1000 .. 1000). El ROI NO se cambia en caliente (requeriría
-// redimensionar el FrameRingBuffer y el PreviewBuffer), por eso se muestra como
-// etiqueta informativa.
+// lineal (-1000 .. 1000). El ROI se muestra como etiqueta informativa y se
+// actualiza con setRoiLabel() cuando la UI aplica un nuevo ROI (su cambio real
+// lo gestiona MainWindow deteniendo/reiniciando la captura).
 //
 // Accesibilidad: nombres/descripciones accesibles y tooltips en los controles
 // clave, orden de tabulación lógico y mnemónicos (&Ganancia, &Exposición,
@@ -34,6 +35,9 @@ public:
 
     // Actualiza el texto y el nombre accesible del botón Rec/Stop.
     void setRecording(bool recording);
+
+    // Actualiza la etiqueta informativa del ROI con el ROI vigente.
+    void setRoiLabel(const camera::Roi& roi);
 
     void setOnRecord(std::function<void()> cb) { on_record_ = std::move(cb); }
     void setOnStop(std::function<void()> cb) { on_stop_ = std::move(cb); }
@@ -50,6 +54,7 @@ private:
     QSpinBox* gain_spin_{nullptr};
     QSlider* exposure_slider_{nullptr};
     QSpinBox* exposure_spin_{nullptr};
+    QLabel* roi_label_{nullptr};
     QPushButton* rec_button_{nullptr};
     bool recording_{false};
 

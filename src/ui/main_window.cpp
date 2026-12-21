@@ -8,6 +8,7 @@
 #include "planetcap/core/sequence.hpp"
 #include "planetcap/core/sequence_runner.hpp"
 
+#include <QButtonGroup>
 #include <QCloseEvent>
 #include <QKeySequence>
 #include <QLabel>
@@ -17,9 +18,11 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -96,6 +99,71 @@ MainWindow::MainWindow(camera::ICamera& camera,
     theme_button_->setToolTip(QStringLiteral("Alternar tema oscuro / rojo nocturno (tecla T)"));
     toolbar->addWidget(theme_button_);
     connect(theme_button_, &QPushButton::clicked, this, [this] { theme_.toggle(); });
+
+    // Controles de preview: zoom (Fit/100%/200%), retícula y ROI máximo.
+    toolbar->addSeparator();
+    zoom_group_ = new QButtonGroup(this);
+    zoom_group_->setExclusive(true);
+
+    auto make_zoom_button = [this, toolbar](const QString& text, const QString& accel,
+                                            const QString& tip) {
+        auto* button = new QToolButton(toolbar);
+        button->setText(text);
+        button->setCheckable(true);
+        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        button->setAccessibleName(accel);
+        button->setToolTip(tip);
+        zoom_group_->addButton(button);
+        toolbar->addWidget(button);
+        return button;
+    };
+    zoom_fit_button_ = make_zoom_button(QStringLiteral("Fit"), QStringLiteral("Zoom ajustar"),
+                                        QStringLiteral("Ajustar el frame al área de preview"));
+    zoom_100_button_ =
+        make_zoom_button(QStringLiteral("100%"), QStringLiteral("Zoom al 100 por ciento"),
+                         QStringLiteral("Escala 1:1 (un píxel de frame por píxel lógico)"));
+    zoom_200_button_ =
+        make_zoom_button(QStringLiteral("200%"), QStringLiteral("Zoom al 200 por ciento"),
+                         QStringLiteral("Escala 2:1 (ampliación 2×)"));
+    zoom_fit_button_->setChecked(true);
+
+    connect(zoom_fit_button_, &QToolButton::clicked, this,
+            [this] { preview_widget_->setZoomMode(PreviewWidget::ZoomMode::Fit); });
+    connect(zoom_100_button_, &QToolButton::clicked, this,
+            [this] { preview_widget_->setZoomMode(PreviewWidget::ZoomMode::Percent100); });
+    connect(zoom_200_button_, &QToolButton::clicked, this,
+            [this] { preview_widget_->setZoomMode(PreviewWidget::ZoomMode::Percent200); });
+
+    reticle_button_ = new QToolButton(toolbar);
+    reticle_button_->setText(QStringLiteral("Retícula"));
+    reticle_button_->setCheckable(true);
+    reticle_button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    reticle_button_->setAccessibleName(QStringLiteral("Mostrar retícula"));
+    reticle_button_->setToolTip(QStringLiteral("Muestra u oculta la cruceta central"));
+    toolbar->addWidget(reticle_button_);
+    connect(reticle_button_, &QToolButton::toggled, this,
+            [this](bool on) { preview_widget_->setReticleVisible(on); });
+
+    roi_max_button_ = new QToolButton(toolbar);
+    roi_max_button_->setText(QStringLiteral("ROI Máx"));
+    roi_max_button_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    roi_max_button_->setAccessibleName(QStringLiteral("Restablecer ROI máximo"));
+    roi_max_button_->setToolTip(QStringLiteral(
+        "Vuelve al ROI completo del sensor (arrastrar en el preview selecciona ROI)"));
+    toolbar->addWidget(roi_max_button_);
+    connect(roi_max_button_, &QToolButton::clicked, this, [this] { applyFullRoi(); });
+
+    // Selección de ROI arrastrando con el ratón sobre el preview.
+    preview_widget_->setOnRoiSelected([this](int x, int y, int w, int h) {
+        applyRoi(x, y, w, h);
+    });
+
+    // Orden lógico de tabulación para los nuevos controles de la barra superior.
+    QWidget::setTabOrder(theme_button_, zoom_fit_button_);
+    QWidget::setTabOrder(zoom_fit_button_, zoom_100_button_);
+    QWidget::setTabOrder(zoom_100_button_, zoom_200_button_);
+    QWidget::setTabOrder(zoom_200_button_, reticle_button_);
+    QWidget::setTabOrder(reticle_button_, roi_max_button_);
 
     theme_.setOnThemeChanged([this](Theme t) { updateTheme(t); });
     updateTheme(theme_.current());
@@ -384,6 +452,97 @@ void MainWindow::updateTheme(Theme theme) {
     }
     histogram_widget_->setTheme(theme);
     preview_widget_->setTheme(theme);
+}
+
+void MainWindow::applyRoi(int x, int y, int w, int h) {
+    if (active_capture_ != ActiveCapture::None) {
+        statusBar()->showMessage(
+            QStringLiteral("No se puede cambiar el ROI durante la grabación"), 3000);
+        return;
+    }
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+
+    // Redondeo a múltiplos de 2 (compatibilidad futura con sensores Bayer reales).
+    x &= ~1;
+    y &= ~1;
+    w = (w + 1) & ~1;
+    h = (h + 1) & ~1;
+
+    const camera::CameraInfo info = camera_.info();
+    const int max_w = static_cast<int>(info.max_width);
+    const int max_h = static_cast<int>(info.max_height);
+    if (max_w < 2 || max_h < 2) {
+        return;
+    }
+
+    // Las coordenadas recibidas son locales al frame mostrado; se traducen a
+    // coordenadas absolutas del sensor sumando el desplazamiento del ROI actual.
+    const camera::Roi cur = camera_.get_roi();
+    int ax = static_cast<int>(cur.x) + x;
+    int ay = static_cast<int>(cur.y) + y;
+    ax = std::clamp(ax, 0, max_w - 2);
+    ay = std::clamp(ay, 0, max_h - 2);
+    ax &= ~1;
+    ay &= ~1;
+    int aw = std::min(w, max_w - ax);
+    int ah = std::min(h, max_h - ay);
+    aw &= ~1;
+    ah &= ~1;
+    if (aw < 2 || ah < 2) {
+        return;
+    }
+
+    camera::Roi next{};
+    next.x = static_cast<uint32_t>(ax);
+    next.y = static_cast<uint32_t>(ay);
+    next.width = static_cast<uint32_t>(aw);
+    next.height = static_cast<uint32_t>(ah);
+
+    // El ROI es inmutable mientras corre la captura (MockCamera::set_roi escribe
+    // roi_ no atómico que grab_frame lee en el hilo productor): detener el
+    // motor, cambiar el ROI y reiniciar siguiendo el patrón de grabación.
+    engine_.stop();
+    if (!camera_.set_roi(next)) {
+        (void)engine_.start();
+        statusBar()->showMessage(QStringLiteral("ROI no válido"), 3000);
+        return;
+    }
+    (void)engine_.start();
+
+    control_panel_->setRoiLabel(next);
+    statusBar()->showMessage(QStringLiteral("ROI: %1×%2 @ (%3,%4)")
+                                 .arg(next.width)
+                                 .arg(next.height)
+                                 .arg(next.x)
+                                 .arg(next.y),
+                             3000);
+}
+
+void MainWindow::applyFullRoi() {
+    if (active_capture_ != ActiveCapture::None) {
+        statusBar()->showMessage(
+            QStringLiteral("No se puede cambiar el ROI durante la grabación"), 3000);
+        return;
+    }
+    const camera::CameraInfo info = camera_.info();
+    camera::Roi full{};
+    full.x = 0;
+    full.y = 0;
+    full.width = info.max_width;
+    full.height = info.max_height;
+
+    engine_.stop();
+    if (!camera_.set_roi(full)) {
+        (void)engine_.start();
+        statusBar()->showMessage(QStringLiteral("No se pudo restablecer el ROI máximo"), 3000);
+        return;
+    }
+    (void)engine_.start();
+
+    control_panel_->setRoiLabel(full);
+    statusBar()->showMessage(QStringLiteral("ROI máximo restablecido"), 3000);
 }
 
 void MainWindow::onStats(const PreviewController::Stats& stats) {

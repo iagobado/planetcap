@@ -16,9 +16,11 @@
 #include <memory>
 #include <thread>
 
+class QButtonGroup;
 class QCloseEvent;
 class QLabel;
 class QPushButton;
+class QToolButton;
 
 namespace planetcap::core {
 class CaptureSequence;
@@ -75,6 +77,12 @@ private:
     void onStats(const PreviewController::Stats& stats);
     void onSequencePoll();
     void updateTheme(Theme theme);
+    // Aplica un ROI seleccionado en el preview (coordenadas locales al frame
+    // mostrado) deteniendo/reiniciando la captura de forma segura. Se ignora
+    // durante una grabación/secuencia.
+    void applyRoi(int x, int y, int w, int h);
+    // Vuelve al ROI completo del sensor (acción "ROI Máx").
+    void applyFullRoi();
 
     [[nodiscard]] core::CaptureSequence buildSequence() const;
     [[nodiscard]] static QString formatElapsed(uint32_t elapsed_ms);
@@ -92,6 +100,12 @@ private:
     ControlPanel* control_panel_{nullptr};
     GrabPanel* grab_panel_{nullptr};
     QPushButton* theme_button_{nullptr};
+    QButtonGroup* zoom_group_{nullptr};
+    QToolButton* zoom_fit_button_{nullptr};
+    QToolButton* zoom_100_button_{nullptr};
+    QToolButton* zoom_200_button_{nullptr};
+    QToolButton* reticle_button_{nullptr};
+    QToolButton* roi_max_button_{nullptr};
     QLabel* fps_label_{nullptr};
     QLabel* ring_label_{nullptr};
     QLabel* drop_label_{nullptr};

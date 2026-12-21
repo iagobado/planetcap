@@ -102,9 +102,12 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `PreviewWidget`
 - **Ruta:** `src/ui/preview_widget.hpp/.cpp`
-- **Propósito:** `QOpenGLWidget` que muestra el último frame Mono8 como textura `GL_RED`/`GL_R8` (GLSL 3.30).
-- **API:** `uploadFrame(w, h, span)`, `clearFrame()`, `setTheme(Theme)`; sobreescribe `initializeGL()`/`paintGL()`.
-- **Notas:** triángulo a pantalla completa con `gl_VertexID` (sin VBO); reutiliza la textura con `glTexSubImage2D` si no cambian las dimensiones. El shader aplica un multiplicador `u_tint` (uniform `vec3`): en NightRed tiñe el frame de rojo (~`#C03030`) para no deslumbrar; el fondo se ajusta con `glClearColor`. Hilo GUI. **MVP: solo Mono8.**
+- **Propósito:** `QOpenGLWidget` que muestra el último frame Mono8 como textura `GL_RED`/`GL_R8` (GLSL 3.30) con zoom, retícula y selección interactiva de ROI.
+- **API:** `uploadFrame(w, h, span)`, `clearFrame()`, `setTheme(Theme)`, `setZoomMode(ZoomMode)`/`zoomMode()` (`ZoomMode { Fit, Percent100, Percent200 }`), `setReticleVisible(bool)`/`reticleVisible()`, `setOnRoiSelected(std::function<void(int,int,int,int)>)`; sobreescribe `initializeGL()`/`paintGL()` y `mousePressEvent`/`mouseMoveEvent`/`mouseReleaseEvent`.
+- **Render:** quad (triangle strip de 4 vértices) generado con `gl_VertexID` (sin VBO) con uniforms `u_rect` (NDC) y `u_uv` (sub-rectángulo UV). Preserva el aspect ratio (**letterbox**) y recorta centrado cuando el frame escalado no cabe (`Fit`/`100%`/`200%`). Reutiliza la textura con `glTexSubImage2D` si no cambian las dimensiones. El multiplicador `u_tint` (uniform `vec3`) tiñe el frame en NightRed (~`#C03030`) para no deslumbrar; el fondo se ajusta con `glClearColor`.
+- **Overlays (`QPainter`):** cruceta central opcional y recuadro del arrastre de ROI en curso; colores según tema (en NightRed rojo oscuro, sin blancos/azules).
+- **ROI:** arrastrar con el botón izquierdo sobre el frame; al soltar emite `(x, y, w, h)` en píxeles del frame mostrado (a través de zoom/letterbox). Arrastres con ancho o alto < 16 px lógicos se ignoran.
+- **Notas:** hilo GUI (el del contexto GL). **MVP: solo Mono8.**
 
 ### `PreviewController`
 - **Ruta:** `src/ui/preview_controller.hpp/.cpp`
@@ -114,17 +117,18 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 
 ### `HistogramWidget`
 - **Ruta:** `src/ui/histogram_widget.hpp/.cpp`
-- **Propósito:** dibuja el histograma de 256 bins en `paintEvent()`.
-- **API:** `setHistogram(const std::array<uint32_t,256>&)`, `setTheme(Theme)` (adapta fondo/barras: NightRed usa fondo `#050000` y barras `#C03030`). Hilo GUI.
+- **Propósito:** dibuja el histograma de 256 bins en `paintEvent()` e incluye un indicador de exposición/saturación.
+- **API:** `setHistogram(const std::array<uint32_t,256>&)`, `setTheme(Theme)` (fondo/barras/texto; NightRed fondo `#050000`, barras/texto `#C03030`, saturación `#E05050`). Hilo GUI.
+- **Indicador de exposición:** muestra `Max: XXX / 255 (YY%)` con el nivel más alto con bin no nulo; `YY = max_level * 100 / 255` (truncado). Si `YY >= 99` el texto se resalta en negrita + color de saturación.
 - **Layout:** altura acotada a `120–170 px` (`setMinimumHeight(120)` / `setMaximumHeight(170)`) para reservar espacio vertical a futuras pestañas.
 
 ### `ControlPanel`
 - **Ruta:** `src/ui/control_panel.hpp/.cpp`
 - **Propósito:** panel de control de cámara: ganancia y exposición en vivo sobre `ICamera` mediante **slider + `QSpinBox` sincronizados**, ROI/formato informativos, botones Rec/Stop y Snapshot.
-- **API:** `setRecording(bool)`, `setOnRecord/Stop/Snapshot(std::function<void()>)`. Hilo GUI.
+- **API:** `setRecording(bool)`, `setRoiLabel(const camera::Roi&)`, `setOnRecord/Stop/Snapshot(std::function<void()>)`. Hilo GUI.
 - **Controles:** ganancia con slider lineal `-1000..1000`; exposición con slider **logarítmico** `0..600` mapeado a `1..1_000_000 µs` (`sliderToExposureUs`/`exposureUsToSlider`). La sincronización slider ⇄ spinbox usa `QSignalBlocker` para evitar bucles de feedback y llamadas duplicadas a `ICamera`.
 - **Accesibilidad:** `setAccessibleName`/`setAccessibleDescription`/`setToolTip` en controles clave, `setTabOrder` lógico (slider ganancia → spinbox ganancia → slider exposición → spinbox exposición → Rec → Snapshot) y mnemónicos (`&Ganancia`, `&Exposición`, `&Snapshot PNG`).
-- **MVP:** el ROI no se cambia en caliente (exigiría redimensionar ring y preview).
+- **ROI:** la etiqueta es informativa y se actualiza con `setRoiLabel()` cuando `MainWindow` aplica un ROI (selección en el preview o botón "ROI Máx"). El cambio real del ROI lo realiza `MainWindow` deteniendo/reiniciando la captura.
 
 ### `GrabPanel`
 - **Ruta:** `src/ui/grab_panel.hpp/.cpp`
@@ -139,6 +143,8 @@ Recoge las clases, interfaces y funciones públicas creadas, agrupadas por módu
 - **Propósito:** ventana principal: barra superior con conmutador de tema + preview OpenGL central + panel de control + `QTabWidget` (pestaña **Grab** bajo el histograma) + barra de estado con el progreso de la cola de captura.
 - **API:** constructor con referencias a `ICamera`, `FrameRingBuffer`, `SerWriter`, `NullWriter`, `PreviewBuffer`, `CaptureEngine` y `ThemeManager`; `~MainWindow()` y `closeEvent()` para cierre seguro.
 - **Tema:** `QToolBar` superior con botón checkable "Rojo nocturno" → `ThemeManager::toggle()`; `updateTheme(Theme)` sincroniza el botón y llama a `setTheme()` de `HistogramWidget` y `PreviewWidget`.
+- **Controles de preview:** en la `QToolBar` superior, botones exclusivos `Fit`/`100%`/`200%` (`QButtonGroup` → `PreviewWidget::setZoomMode`), botón checkable `Retícula` (`setReticleVisible`) y botón `ROI Máx` (`applyFullRoi`); orden de tabulación encadenado tras el conmutador de tema.
+- **ROI seguro:** `applyRoi(x,y,w,h)` traduce coordenadas locales del frame a absolutas sumando el offset del ROI actual, redondea `x,y,w,h` a múltiplos de 2 (sensores Bayer), valida contra `CameraInfo::max_width/max_height` y aplica el cambio con `engine_.stop()` → `camera_.set_roi()` → `engine_.start()` (evita la data race de `set_roi` frente a `grab_frame`). `applyFullRoi()` restablece el ROI completo del sensor. Durante grabación/secuencia el cambio se rechaza con un mensaje en la barra de estado.
 - **Rec/Stop (`ActiveCapture { None, Libre, Sequence }`):** en modo **Libre** hace `stop()` → crea la carpeta y abre `SerWriter` → `set_writer()` → `start()` sobre la ruta automática `{base}/{target}/{YYYY-MM-DD}/{target}_{HHMMSS}_000.ser`. En modo **Único/Secuencia** construye una `CaptureSequence` (`buildSequence()`), la valida y la ejecuta en un `core::SequenceRunner` sobre un `std::jthread`; el preview se reanuda al terminar (`camera.start_capture()` + `engine.start()` con `NullWriter`).
 - **Cola/secuencia:** `QTimer` (~200 ms) → `onSequencePoll()` actualiza la barra de estado (`Cola: i/total (mm:ss)`), une el hilo y restaura el preview al completar/detener/fallar. `stopSequence()` señaliza `request_stop()`; `closeEvent()`/`~MainWindow()` hacen `request_stop()` + `join()` para no cortar a medias el SER. `runner_` se declara antes que `sequence_thread_` (el `jthread` se une antes de liberar el runner).
 - **Atajos:** `QShortcut` de ventana — **Espacio** y **R** → `toggleRecording()` (Rec/Stop), **S** → `takeSnapshot()`, **T** → `theme_.toggle()`.

@@ -121,13 +121,15 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
     });
 
     const camera::Roi roi = camera_.get_roi();
-    auto* roi_label =
-        new QLabel(QStringLiteral("%1×%2 @ (%3,%4) (fijo en caliente)")
-                       .arg(roi.width)
-                       .arg(roi.height)
-                       .arg(roi.x)
-                       .arg(roi.y),
-                   group);
+    roi_label_ = new QLabel(group);
+    roi_label_->setAccessibleName(QStringLiteral("ROI actual"));
+    roi_label_->setToolTip(
+        QStringLiteral("Región de interés activa (ancho×alto @ x,y)"));
+    roi_label_->setText(QStringLiteral("%1×%2 @ (%3,%4)")
+                            .arg(roi.width)
+                            .arg(roi.height)
+                            .arg(roi.x)
+                            .arg(roi.y));
     auto* format_label = new QLabel(QStringLiteral("Mono8 (8-bit)"), group);
 
     auto* form = new QFormLayout(group);
@@ -151,7 +153,7 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
     exposure_row->addWidget(exposure_spin_);
     form->addRow(exposure_label, exposure_row);
 
-    form->addRow(QStringLiteral("ROI:"), roi_label);
+    form->addRow(QStringLiteral("ROI:"), roi_label_);
     form->addRow(QStringLiteral("Formato:"), format_label);
 
     rec_button_ = new QPushButton(QStringLiteral("● Rec"), this);
@@ -202,6 +204,17 @@ void ControlPanel::setRecording(bool recording) {
     rec_button_->setText(recording ? QStringLiteral("■ Stop") : QStringLiteral("● Rec"));
     rec_button_->setAccessibleName(recording ? QStringLiteral("Detener grabación")
                                              : QStringLiteral("Grabar"));
+}
+
+void ControlPanel::setRoiLabel(const camera::Roi& roi) {
+    if (roi_label_ == nullptr) {
+        return;
+    }
+    roi_label_->setText(QStringLiteral("%1×%2 @ (%3,%4)")
+                            .arg(roi.width)
+                            .arg(roi.height)
+                            .arg(roi.x)
+                            .arg(roi.y));
 }
 
 } // namespace planetcap::ui
