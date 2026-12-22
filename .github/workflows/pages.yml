@@ -25,8 +25,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout (site/)
-        uses: actions/checkout@v4
+      # Este repo usa objetos SHA-256 y actions/checkout@v4 falla con ese formato,
+      # por eso clonamos con git nativo (mismo enfoque que ci.yml).
+      - name: Checkout (site/, SHA-256 compatible)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth=1 --branch "${GITHUB_REF_NAME}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
