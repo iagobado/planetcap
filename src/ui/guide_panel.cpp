@@ -39,7 +39,7 @@ constexpr int kOriginDisabledRow = 3;
 } // namespace
 
 GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
-    // --- Origen de guiado (Mock activo; ST4/INDI deshabilitados hasta Fase 3/4) ---
+    // --- Origen de guiado (Mock activo; ST4/INDI se habilitan desde MainWindow) ---
     origin_combo_ = new QComboBox(this);
     auto* origin_model = new QStandardItemModel(origin_combo_);
     const auto add_origin = [origin_model](const QString& text, core::GuideOrigin origin,
@@ -58,8 +58,8 @@ GuidePanel::GuidePanel(QWidget* parent) : QWidget(parent) {
     origin_combo_->setAccessibleName(QStringLiteral("Origen de guiado"));
     origin_combo_->setAccessibleDescription(
         QStringLiteral("Selecciona el origen de los pulsos de guiado"));
-    origin_combo_->setToolTip(
-        QStringLiteral("Origen de guiado: simulación (Mock), montura INDI (PulseGuide) o desactivado"));
+    origin_combo_->setToolTip(QStringLiteral(
+        "Origen de guiado: simulación (Mock), ST4 de la cámara, montura INDI (PulseGuide) o desactivado"));
 
     // --- Etiquetas de estado ---
     status_label_ = new QLabel(QStringLiteral("Error: — px · Último pulso: — ms"), this);
@@ -391,7 +391,14 @@ void GuidePanel::setOriginAvailability(bool mock_enabled, bool st4_enabled, bool
     set_enabled(kOriginSt4Row, st4_enabled);
     set_enabled(kOriginIndiRow, indi_enabled);
     set_enabled(kOriginDisabledRow, true);
+    if (QStandardItem* st4_item = model->item(kOriginSt4Row); st4_item != nullptr) {
+        st4_item->setText(st4_enabled ? QStringLiteral("ST4 (puerto de cámara)")
+                                      : QStringLiteral("ST4 (no disponible)"));
+    }
     if (!mock_enabled && origin_ == core::GuideOrigin::Mock) {
+        origin_combo_->setCurrentIndex(kOriginDisabledRow);
+    }
+    if (!st4_enabled && origin_ == core::GuideOrigin::St4) {
         origin_combo_->setCurrentIndex(kOriginDisabledRow);
     }
     if (!indi_enabled && origin_ == core::GuideOrigin::Indi) {
@@ -509,7 +516,8 @@ void GuidePanel::updateIndiVisibility() {
 }
 
 bool GuidePanel::originActive() const noexcept {
-    return origin_ == core::GuideOrigin::Mock || origin_ == core::GuideOrigin::Indi;
+    return origin_ == core::GuideOrigin::Mock || origin_ == core::GuideOrigin::St4 ||
+           origin_ == core::GuideOrigin::Indi;
 }
 
 void GuidePanel::setOnIndiConnect(std::function<void(const core::MountProfile&)> cb) {

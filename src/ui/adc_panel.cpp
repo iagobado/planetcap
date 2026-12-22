@@ -49,14 +49,14 @@ AdcPanel::AdcPanel(QWidget* parent) : QWidget(parent) {
     warning_label_->setWordWrap(true);
     warning_label_->setAccessibleName(QStringLiteral("Aviso de modo Mono8"));
     warning_label_->setToolTip(QStringLiteral(
-        "Activa el modo color (solo disponible con la cámara simulada) para medir dispersión"));
+        "Activa el modo color (MockCamera o cámara en color) para medir dispersión"));
 
     color_check_ = new QCheckBox(QStringLiteral("Modo color (RGB8)"), this);
     color_check_->setAccessibleName(QStringLiteral("Activar modo color RGB8"));
     color_check_->setAccessibleDescription(QStringLiteral(
-        "Pide a la MockCamera frames RGB24 para probar el asistente ADC"));
+        "Pide frames RGB24 a la cámara (Mock o ASI en color) para medir el asistente ADC"));
     color_check_->setToolTip(QStringLiteral(
-        "Solo MockCamera: genera frames RGB24 para medir la dispersión (no se puede cambiar grabando)"));
+        "Modo color RGB24 para medir la dispersión (no se puede cambiar grabando)"));
 
     dispersion_slider_ = new QSlider(Qt::Horizontal, this);
     dispersion_slider_->setRange(0, kDispersionSliderMax);
@@ -135,7 +135,6 @@ void AdcPanel::setColorAvailable(bool color) {
 }
 
 void AdcPanel::showTestControls(bool visible, int32_t initial_dispersion) {
-    color_check_->setVisible(visible);
     dispersion_label_->setVisible(visible);
     dispersion_slider_->setVisible(visible);
     if (visible) {
@@ -144,6 +143,8 @@ void AdcPanel::showTestControls(bool visible, int32_t initial_dispersion) {
             static_cast<int>(std::clamp<int32_t>(initial_dispersion, 0, kDispersionSliderMax)));
     }
 }
+
+void AdcPanel::showColorModeControl(bool visible) { color_check_->setVisible(visible); }
 
 void AdcPanel::setColorModeChecked(bool checked) {
     QSignalBlocker blocker(color_check_);

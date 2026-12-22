@@ -1,6 +1,7 @@
 #include "main_window.hpp"
 
 #include "adc_panel.hpp"
+#include "camera_manager.hpp"
 #include "focus_panel.hpp"
 #include "grab_panel.hpp"
 #include "guide_panel.hpp"
@@ -34,6 +35,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QSlider>
 #include <QSplitter>
@@ -59,7 +61,7 @@
 
 namespace planetcap::ui {
 
-MainWindow::MainWindow(camera::ICamera& camera,
+MainWindow::MainWindow(CameraManager& cameras,
                        core::FrameRingBuffer& ring,
                        core::SerWriter& ser,
                        core::NullWriter& null_writer,
@@ -68,7 +70,8 @@ MainWindow::MainWindow(camera::ICamera& camera,
                        ThemeManager& theme,
                        QWidget* parent)
     : QMainWindow(parent),
-      camera_(camera),
+      cameras_(cameras),
+      camera_(cameras.current()),
       ring_(ring),
       ser_(ser),
       null_writer_(null_writer),
@@ -83,7 +86,7 @@ MainWindow::MainWindow(camera::ICamera& camera,
 
     preview_widget_ = new PreviewWidget(this);
     histogram_widget_ = new HistogramWidget(this);
-    control_panel_ = new ControlPanel(camera_, this);
+    control_panel_ = new ControlPanel(*camera_, this);
 
     fps_label_ = new QLabel(QStringLiteral("Captura: — FPS   Render: — FPS"), this);
     ring_label_ = new QLabel(QStringLiteral("Ring: —"), this);
@@ -129,48 +132,52 @@ MainWindow::MainWindow(camera::ICamera& camera,
     // barra de pestañas.
     QWidget::setTabOrder(control_panel_->lastFocusWidget(), tabs->tabBar());
 
-    // Slider de desenfoque simulado y montura simulada: solo tienen sentido con
-    // la MockCamera. Ayudas de desarrollo acotadas a simulación; no contaminan
-    // ICamera.
-    const bool is_mock_camera = (dynamic_cast<camera::MockCamera*>(&camera_) != nullptr);
-    if (auto* mock = dynamic_cast<camera::MockCamera*>(&camera_)) {
-        focus_panel_->showBlurSlider(true, mock->get_blur_radius());
+    // La MockCamera vive siempre en CameraManager (aunque no esté activa): los
+    // callbacks de simulación apuntan a ella de forma estable y
+    // configureCameraUi() decide su visibilidad según la cámara activa.
+    camera::MockCamera* mock = cameras_.mock_camera();
+    if (mock != nullptr) {
+        mount_guider_ = std::make_unique<camera::MockMountGuider>(*mock, 10.0, 0.0);
         focus_panel_->setOnBlurChanged(
             [mock](uint32_t radius) { mock->set_blur_radius(radius); });
-
-        mount_guider_ = std::make_unique<camera::MockMountGuider>(*mock, 10.0, 0.0);
         guide_panel_->setOnDriftEnabled(
             [mock](bool enabled) { mock->set_drift_enabled(enabled); });
-
-        // Controles de simulación del asistente ADC: modo color (RGB24) y
-        // dispersión simulada. Solo tienen sentido con la MockCamera.
-        adc_panel_->showTestControls(true, mock->get_dispersion_px());
         adc_panel_->setColorModeChecked(mock->get_pixel_format() == camera::PixelFormat::RGB24);
         adc_panel_->setOnDispersionChanged(
             [mock](int32_t px) { mock->set_dispersion_px(px); });
         adc_panel_->setOnColorModeChanged([this](bool on) { applyColorMode(on); });
-    } else {
-        adc_panel_->showTestControls(false, 0);
     }
 
-    // Enrutado de pulsos según el origen activo (Mock o INDI).
+    // Enrutado de pulsos según el origen activo (Mock, ST4 o INDI).
     guide_panel_->setOnPulse([this](camera::GuideDirection dir, uint32_t ms) {
+        const core::GuideOrigin origin = guide_panel_->origin();
+        if (origin == core::GuideOrigin::St4) {
+            if (core::IMountGuider* st4 = cameras_.st4_guider(); st4 != nullptr) {
+                (void)st4->pulse(dir, ms);
+            }
+            return;
+        }
 #ifdef PLANETCAP_HAS_INDI
-        if (guide_panel_->origin() == core::GuideOrigin::Indi) {
+        if (origin == core::GuideOrigin::Indi) {
             if (indi_guider_) {
                 (void)indi_guider_->pulse(dir, ms);
             }
             return;
         }
 #endif
-        if (mount_guider_) {
-            (void)mount_guider_->pulse(dir, ms);
+        if (origin == core::GuideOrigin::Mock) {
+            if (mount_guider_ && cameras_.current_mock() != nullptr) {
+                (void)mount_guider_->pulse(dir, ms);
+            }
         }
     });
     guide_panel_->setOnOriginChanged([this](core::GuideOrigin origin) {
         if (origin == core::GuideOrigin::Indi) {
             statusBar()->showMessage(
                 QStringLiteral("Origen INDI: conecta la montura en la pestaña Guía"), 4000);
+        } else if (origin == core::GuideOrigin::St4) {
+            statusBar()->showMessage(
+                QStringLiteral("Origen ST4: pulsos por el puerto ST4 de la cámara"), 4000);
         }
     });
 
@@ -192,14 +199,12 @@ MainWindow::MainWindow(camera::ICamera& camera,
         startIndiServer(profile);
     });
     guide_panel_->setOnIndiServerStop([this] { stopIndiServer(); });
-    guide_panel_->setOriginAvailability(is_mock_camera, false, true);
 #else
     guide_panel_->setIndiAvailable(false);
-    guide_panel_->setOriginAvailability(is_mock_camera, false, false);
 #endif
-    adc_panel_->setColorAvailable(camera_.get_pixel_format() == camera::PixelFormat::RGB24);
-    const camera::Roi initial_roi = camera_.get_roi();
-    guide_panel_->setRoi(initial_roi.width, initial_roi.height);
+    // Aplica a la UI todo lo dependiente de la cámara activa (controles Mock,
+    // modo color, disponibilidad de ST4/INDI, ROI y sliders).
+    configureCameraUi();
 
     right_layout->addWidget(fps_label_);
     right_layout->addWidget(ring_label_);
@@ -220,9 +225,38 @@ MainWindow::MainWindow(camera::ICamera& camera,
     right->setMinimumWidth(300);
     setCentralWidget(splitter);
 
-    // Barra superior con el conmutador de tema (Oscuro <-> Rojo nocturno).
+    // Barra superior con el selector de cámara y el conmutador de tema
+    // (Oscuro <-> Rojo nocturno).
     auto* toolbar = addToolBar(QStringLiteral("Principal"));
     toolbar->setMovable(false);
+
+    toolbar->addWidget(new QLabel(QStringLiteral("Cámara:"), toolbar));
+    camera_combo_ = new QComboBox(toolbar);
+    camera_combo_->setAccessibleName(QStringLiteral("Selector de cámara"));
+    camera_combo_->setAccessibleDescription(
+        QStringLiteral("Selecciona la cámara activa (Mock o ZWO ASI detectada)"));
+    camera_combo_->setToolTip(
+        QStringLiteral("Cámara activa (Mock o ZWO ASI detectada); no se puede cambiar grabando"));
+    for (const CameraDescriptor& desc : cameras_.descriptors()) {
+        camera_combo_->addItem(QString::fromStdString(desc.name));
+    }
+    camera_combo_->setCurrentIndex(static_cast<int>(cameras_.current_index()));
+    connect(camera_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+            [this](int index) { onCameraSelected(index); });
+    toolbar->addWidget(camera_combo_);
+
+    auto* refresh_camera_button = new QToolButton(toolbar);
+    refresh_camera_button->setText(QStringLiteral("Actualizar"));
+    refresh_camera_button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    refresh_camera_button->setAccessibleName(QStringLiteral("Actualizar cámaras"));
+    refresh_camera_button->setAccessibleDescription(
+        QStringLiteral("Vuelve a detectar cámaras ZWO ASI conectadas"));
+    refresh_camera_button->setToolTip(
+        QStringLiteral("Re-detectar cámaras ZWO ASI (no disponible grabando)"));
+    toolbar->addWidget(refresh_camera_button);
+    connect(refresh_camera_button, &QToolButton::clicked, this, [this] { refreshCameras(); });
+    toolbar->addSeparator();
+
     theme_button_ = new QPushButton(QStringLiteral("Rojo nocturno"), toolbar);
     theme_button_->setCheckable(true);
     theme_button_->setAccessibleName(QStringLiteral("Conmutador de tema"));
@@ -291,6 +325,8 @@ MainWindow::MainWindow(camera::ICamera& camera,
     });
 
     // Orden lógico de tabulación para los nuevos controles de la barra superior.
+    QWidget::setTabOrder(camera_combo_, refresh_camera_button);
+    QWidget::setTabOrder(refresh_camera_button, theme_button_);
     QWidget::setTabOrder(theme_button_, zoom_fit_button_);
     QWidget::setTabOrder(zoom_fit_button_, zoom_100_button_);
     QWidget::setTabOrder(zoom_100_button_, zoom_200_button_);
@@ -408,7 +444,7 @@ void MainWindow::startRecording() {
     }
     // El modo color RGB8 es solo para probar el asistente ADC: la grabación
     // libre abre el SER como Mono8, así que se exige volver a Mono8.
-    if (camera_.get_pixel_format() != camera::PixelFormat::Mono8) {
+    if (camera_->get_pixel_format() != camera::PixelFormat::Mono8) {
         statusBar()->showMessage(
             QStringLiteral("Desactiva \"Modo color (RGB8)\" para grabar"), 4000);
         return;
@@ -447,7 +483,7 @@ void MainWindow::startLibreRecording() {
 
     engine_.stop();
 
-    const camera::Roi roi = camera_.get_roi();
+    const camera::Roi roi = camera_->get_roi();
     const auto now = std::chrono::system_clock::now();
     const std::string base = grab_panel_->baseDir().toStdString();
     const std::string target = grab_panel_->target().toStdString();
@@ -506,10 +542,10 @@ core::CaptureSequence MainWindow::buildSequence() const {
 
     const bool is_sequence = (grab_panel_->mode() == GrabPanel::GrabMode::Sequence);
     const int count = is_sequence ? grab_panel_->videoCount() : 1;
-    const camera::Roi roi = camera_.get_roi();
-    const uint32_t exposure_us = camera_.get_exposure_us();
-    const int32_t gain = camera_.get_gain();
-    const camera::PixelFormat format = camera_.get_pixel_format();
+    const camera::Roi roi = camera_->get_roi();
+    const uint32_t exposure_us = camera_->get_exposure_us();
+    const int32_t gain = camera_->get_gain();
+    const camera::PixelFormat format = camera_->get_pixel_format();
     const bool frames = grab_panel_->limitIsFrames();
     const int value = grab_panel_->limitValue();
     const std::string target = grab_panel_->target().toStdString();
@@ -562,7 +598,7 @@ void MainWindow::startSequence() {
     engine_.stop();
 
     const std::string base = grab_panel_->baseDir().toStdString();
-    runner_ = std::make_unique<core::SequenceRunner>(camera_, ring_, engine_, base, 20);
+    runner_ = std::make_unique<core::SequenceRunner>(*camera_, ring_, engine_, base, 20);
 
     const qulonglong total = static_cast<qulonglong>(seq.size());
     active_capture_ = ActiveCapture::Sequence;
@@ -614,7 +650,7 @@ void MainWindow::onSequencePoll() {
     runner_.reset();
 
     // Reanudar el preview.
-    camera_.start_capture();
+    camera_->start_capture();
     engine_.set_writer(&null_writer_);
     (void)engine_.start();
 
@@ -672,7 +708,7 @@ void MainWindow::applyRoi(int x, int y, int w, int h) {
     w = (w + 1) & ~1;
     h = (h + 1) & ~1;
 
-    const camera::CameraInfo info = camera_.info();
+    const camera::CameraInfo info = camera_->info();
     const int max_w = static_cast<int>(info.max_width);
     const int max_h = static_cast<int>(info.max_height);
     if (max_w < 2 || max_h < 2) {
@@ -681,7 +717,7 @@ void MainWindow::applyRoi(int x, int y, int w, int h) {
 
     // Las coordenadas recibidas son locales al frame mostrado; se traducen a
     // coordenadas absolutas del sensor sumando el desplazamiento del ROI actual.
-    const camera::Roi cur = camera_.get_roi();
+    const camera::Roi cur = camera_->get_roi();
     int ax = static_cast<int>(cur.x) + x;
     int ay = static_cast<int>(cur.y) + y;
     ax = std::clamp(ax, 0, max_w - 2);
@@ -706,20 +742,22 @@ void MainWindow::applyRoi(int x, int y, int w, int h) {
     // roi_ no atómico que grab_frame lee en el hilo productor): detener el
     // motor, cambiar el ROI y reiniciar siguiendo el patrón de grabación.
     engine_.stop();
-    if (!camera_.set_roi(next)) {
+    if (!camera_->set_roi(next)) {
         (void)engine_.start();
         statusBar()->showMessage(QStringLiteral("ROI no válido"), 3000);
         return;
     }
+    // Releer el ROI real: la cámara puede ajustarlo (ASI exige ancho %8 y alto %2).
+    const camera::Roi applied = camera_->get_roi();
     (void)engine_.start();
 
-    control_panel_->setRoiLabel(next);
-    guide_panel_->setRoi(next.width, next.height);
+    control_panel_->setRoiLabel(applied);
+    guide_panel_->setRoi(applied.width, applied.height);
     statusBar()->showMessage(QStringLiteral("ROI: %1×%2 @ (%3,%4)")
-                                 .arg(next.width)
-                                 .arg(next.height)
-                                 .arg(next.x)
-                                 .arg(next.y),
+                                 .arg(applied.width)
+                                 .arg(applied.height)
+                                 .arg(applied.x)
+                                 .arg(applied.y),
                              3000);
 }
 
@@ -729,7 +767,7 @@ void MainWindow::applyFullRoi() {
             QStringLiteral("No se puede cambiar el ROI durante la grabación"), 3000);
         return;
     }
-    const camera::CameraInfo info = camera_.info();
+    const camera::CameraInfo info = camera_->info();
     camera::Roi full{};
     full.x = 0;
     full.y = 0;
@@ -737,15 +775,16 @@ void MainWindow::applyFullRoi() {
     full.height = info.max_height;
 
     engine_.stop();
-    if (!camera_.set_roi(full)) {
+    if (!camera_->set_roi(full)) {
         (void)engine_.start();
         statusBar()->showMessage(QStringLiteral("No se pudo restablecer el ROI máximo"), 3000);
         return;
     }
+    const camera::Roi applied = camera_->get_roi();
     (void)engine_.start();
 
-    control_panel_->setRoiLabel(full);
-    guide_panel_->setRoi(full.width, full.height);
+    control_panel_->setRoiLabel(applied);
+    guide_panel_->setRoi(applied.width, applied.height);
     statusBar()->showMessage(QStringLiteral("ROI máximo restablecido"), 3000);
 }
 
@@ -761,11 +800,11 @@ void MainWindow::applyColorMode(bool color) {
     // El formato de píxel lo lee el hilo productor en grab_frame: cambiarlo
     // requiere detener el motor, igual que applyRoi().
     engine_.stop();
-    const bool ok = camera_.set_pixel_format(
+    const bool ok = camera_->set_pixel_format(
         color ? camera::PixelFormat::RGB24 : camera::PixelFormat::Mono8);
     (void)engine_.start();
 
-    const bool rgb = (camera_.get_pixel_format() == camera::PixelFormat::RGB24);
+    const bool rgb = (camera_->get_pixel_format() == camera::PixelFormat::RGB24);
     adc_panel_->setColorAvailable(rgb);
     adc_panel_->setColorModeChecked(rgb);
     if (!ok) {
@@ -776,6 +815,122 @@ void MainWindow::applyColorMode(bool color) {
         color ? QStringLiteral("Modo color RGB8 activado para el asistente ADC")
               : QStringLiteral("Modo Mono8 restablecido"),
         3000);
+}
+
+void MainWindow::configureCameraUi() {
+    camera::ICamera* cam = camera_;
+    if (cam == nullptr) {
+        return;
+    }
+    const bool is_mock = (cameras_.current_mock() != nullptr);
+    camera::MockCamera* mock_storage = cameras_.mock_camera();
+    const camera::CameraInfo info = cam->info();
+    const bool rgb = (cam->get_pixel_format() == camera::PixelFormat::RGB24);
+
+    // Controles de simulación: solo con la MockCamera activa.
+    focus_panel_->showBlurSlider(
+        is_mock, (is_mock && mock_storage != nullptr) ? mock_storage->get_blur_radius() : 0U);
+    adc_panel_->showTestControls(
+        is_mock, (is_mock && mock_storage != nullptr) ? mock_storage->get_dispersion_px() : 0);
+    // Modo color ADC: Mock (simulación) o cámara real en color (p. ej. ASI462MC).
+    adc_panel_->showColorModeControl(is_mock || info.is_color);
+    adc_panel_->setColorModeChecked(rgb);
+    adc_panel_->setColorAvailable(rgb);
+
+    control_panel_->set_camera(*cam);
+    const camera::Roi roi = cam->get_roi();
+    guide_panel_->setRoi(roi.width, roi.height);
+
+#ifdef PLANETCAP_HAS_INDI
+    const bool indi_available = (indi_guider_ != nullptr);
+#else
+    const bool indi_available = false;
+#endif
+    const bool st4_available = (cameras_.st4_guider() != nullptr);
+    guide_panel_->setOriginAvailability(is_mock, st4_available, indi_available);
+}
+
+void MainWindow::onCameraSelected(int index) {
+    if (index < 0) {
+        return;
+    }
+    const std::size_t target = static_cast<std::size_t>(index);
+    if (target == cameras_.current_index()) {
+        return;
+    }
+    if (active_capture_ != ActiveCapture::None) {
+        {
+            QSignalBlocker blocker(camera_combo_);
+            camera_combo_->setCurrentIndex(static_cast<int>(cameras_.current_index()));
+        }
+        statusBar()->showMessage(
+            QStringLiteral("No se puede cambiar de cámara durante la grabación/secuencia"), 4000);
+        return;
+    }
+
+    engine_.stop();
+    std::string error;
+    const bool ok = cameras_.open_index(target, &error);
+    camera_ = cameras_.current();
+    engine_.set_camera(camera_);
+    const bool restarted = engine_.start();
+
+    if (!ok) {
+        {
+            QSignalBlocker blocker(camera_combo_);
+            camera_combo_->setCurrentIndex(static_cast<int>(cameras_.current_index()));
+        }
+        configureCameraUi();
+        statusBar()->showMessage(
+            QStringLiteral("No se pudo cambiar de cámara: %1").arg(QString::fromStdString(error)),
+            6000);
+        return;
+    }
+    configureCameraUi();
+    if (!restarted) {
+        statusBar()->showMessage(
+            QStringLiteral("Cámara cambiada, pero no se pudo reiniciar la captura"), 6000);
+        return;
+    }
+    statusBar()->showMessage(
+        QStringLiteral("Cámara: %1")
+            .arg(QString::fromStdString(cameras_.descriptors()[target].name)),
+        4000);
+}
+
+void MainWindow::refreshCameras() {
+    if (active_capture_ != ActiveCapture::None) {
+        statusBar()->showMessage(
+            QStringLiteral("No se puede actualizar la lista durante la grabación/secuencia"),
+            4000);
+        return;
+    }
+    const std::size_t before = cameras_.descriptors().size();
+    std::string error;
+    if (!cameras_.refresh(&error)) {
+        statusBar()->showMessage(
+            QStringLiteral("No se pudo actualizar cámaras: %1").arg(QString::fromStdString(error)),
+            6000);
+        return;
+    }
+    const std::vector<CameraDescriptor>& descriptors = cameras_.descriptors();
+    {
+        QSignalBlocker blocker(camera_combo_);
+        camera_combo_->clear();
+        for (const CameraDescriptor& desc : descriptors) {
+            camera_combo_->addItem(QString::fromStdString(desc.name));
+        }
+        camera_combo_->setCurrentIndex(static_cast<int>(cameras_.current_index()));
+    }
+    if (descriptors.size() > before) {
+        statusBar()->showMessage(
+            QStringLiteral("Cámaras detectadas: %1")
+                .arg(static_cast<qulonglong>(descriptors.size())),
+            4000);
+    } else {
+        statusBar()->showMessage(QStringLiteral("Sin cámaras nuevas detectadas"), 3000);
+    }
+    configureCameraUi();
 }
 
 void MainWindow::onStats(const PreviewController::Stats& stats) {

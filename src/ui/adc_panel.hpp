@@ -42,9 +42,13 @@ public:
     // se muestra el aviso de modo Mono8.
     void setColorAvailable(bool color);
 
-    // Muestra/oculta los controles de simulación (solo MockCamera) y fija el
-    // valor inicial del slider de dispersión en píxeles.
+    // Muestra/oculta los controles de simulación de la MockCamera (slider de
+    // dispersión + etiqueta) y fija el valor inicial en píxeles.
     void showTestControls(bool visible, int32_t initial_dispersion);
+
+    // Muestra/oculta el checkbox "Modo color (RGB8)" (disponible con la
+    // MockCamera o con una cámara real en color, p. ej. ZWO ASI462MC).
+    void showColorModeControl(bool visible);
 
     // Fija el estado del checkbox "Modo color (RGB8)" sin emitir el callback
     // (QSignalBlocker), p. ej. para revertirlo si se rechaza la petición.

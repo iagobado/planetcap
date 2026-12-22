@@ -21,6 +21,7 @@
 
 class QButtonGroup;
 class QCloseEvent;
+class QComboBox;
 class QEvent;
 class QLabel;
 class QPushButton;
@@ -48,6 +49,7 @@ class FocusPanel;
 class AdcPanel;
 class GuidePanel;
 class IndiServerManager;
+class CameraManager;
 
 // Ventana principal de PlanetCap (MVP): preview OpenGL central + panel de
 // control, histograma acotado y pestaña "Grab" (grabación libre / secuencias),
@@ -60,11 +62,18 @@ class IndiServerManager;
 //   SequenceRunner sobre un std::jthread; se detiene el preview antes y se
 //   reanuda al terminar (camera.start_capture() + engine.start() con NullWriter).
 //
-// Thread-safety: solo hilo GUI. No posee los objetos de core (camera, ring,
+// Cámaras: MainWindow usa el CameraManager para cambiar entre la MockCamera y
+// las ZWO ASI detectadas (selector + botón Actualizar en la barra superior).
+// El cambio se hace con el CaptureEngine parado (stop -> abrir nueva/cerrar
+// anterior -> engine.set_camera() -> start) y se rechaza durante una
+// grabación/secuencia (revirtiendo el combo con QSignalBlocker). Los pulsos ST4
+// se enrutan al AsiSt4Guider de la cámara activa.
+//
+// Thread-safety: solo hilo GUI. No posee los objetos de core (cameras, ring,
 // writer, preview, engine); deben vivir más que esta ventana.
 class MainWindow final : public QMainWindow {
 public:
-    MainWindow(camera::ICamera& camera,
+    MainWindow(CameraManager& cameras,
                core::FrameRingBuffer& ring,
                core::SerWriter& ser,
                core::NullWriter& null_writer,
@@ -110,6 +119,16 @@ private:
     // reiniciando el motor; se rechaza durante una grabación/secuencia.
     void applyColorMode(bool color);
 
+    // --- Selección de cámara (Mock / ZWO ASI) ---
+    // Actualiza la UI dependiente de la cámara activa (controles de simulación
+    // solo Mock, modo color para Mock o ASI en color, disponibilidad de ST4 e
+    // INDI, ROI, sliders de ControlPanel).
+    void configureCameraUi();
+    // Cambia la cámara activa (combo de la barra superior) de forma segura.
+    void onCameraSelected(int index);
+    // Re-enumera cámaras ASI conectadas y reconstruye el combo.
+    void refreshCameras();
+
     // --- Integración INDI (montura + indiserver) ---
     void connectIndi(const core::MountProfile& profile);
     void disconnectIndi();
@@ -132,7 +151,8 @@ private:
     [[nodiscard]] core::CaptureSequence buildSequence() const;
     [[nodiscard]] static QString formatElapsed(uint32_t elapsed_ms);
 
-    camera::ICamera& camera_;
+    CameraManager& cameras_;
+    camera::ICamera* camera_{nullptr};
     core::FrameRingBuffer& ring_;
     core::SerWriter& ser_;
     core::NullWriter& null_writer_;
@@ -148,6 +168,7 @@ private:
     AdcPanel* adc_panel_{nullptr};
     GuidePanel* guide_panel_{nullptr};
     QPushButton* theme_button_{nullptr};
+    QComboBox* camera_combo_{nullptr};
     QButtonGroup* zoom_group_{nullptr};
     QToolButton* zoom_fit_button_{nullptr};
     QToolButton* zoom_100_button_{nullptr};

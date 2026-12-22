@@ -41,10 +41,10 @@ int ControlPanel::exposureUsToSlider(int exposure_us) {
 }
 
 ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
-    : QWidget(parent), camera_(camera) {
+    : QWidget(parent), camera_(&camera) {
     auto* group = new QGroupBox(QStringLiteral("Control de cámara"), this);
 
-    const int initial_gain = camera_.get_gain();
+    const int initial_gain = camera_->get_gain();
     gain_slider_ = new QSlider(Qt::Horizontal, group);
     gain_slider_->setRange(kGainMin, kGainMax);
     gain_slider_->setSingleStep(1);
@@ -65,24 +65,24 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
 
     // Sincronización slider <-> spinbox: cada control bloquea las señales del
     // otro con QSignalBlocker antes de propagarle el valor, de modo que
-    // camera_.set_gain se invoca UNA sola vez por cambio (sin bucles de
+    // camera_->set_gain se invoca UNA sola vez por cambio (sin bucles de
     // feedback).
     connect(gain_slider_, &QSlider::valueChanged, this, [this](int v) {
         {
             QSignalBlocker blocker(gain_spin_);
             gain_spin_->setValue(v);
         }
-        camera_.set_gain(v);
+        camera_->set_gain(v);
     });
     connect(gain_spin_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int v) {
         {
             QSignalBlocker blocker(gain_slider_);
             gain_slider_->setValue(v);
         }
-        camera_.set_gain(v);
+        camera_->set_gain(v);
     });
 
-    const int initial_exposure = static_cast<int>(camera_.get_exposure_us());
+    const int initial_exposure = static_cast<int>(camera_->get_exposure_us());
     exposure_slider_ = new QSlider(Qt::Horizontal, group);
     exposure_slider_->setRange(0, kExposureSliderMax);
     exposure_slider_->setSingleStep(1);
@@ -110,17 +110,17 @@ ControlPanel::ControlPanel(camera::ICamera& camera, QWidget* parent)
             QSignalBlocker blocker(exposure_spin_);
             exposure_spin_->setValue(us);
         }
-        camera_.set_exposure_us(static_cast<uint32_t>(us));
+        camera_->set_exposure_us(static_cast<uint32_t>(us));
     });
     connect(exposure_spin_, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int us) {
         {
             QSignalBlocker blocker(exposure_slider_);
             exposure_slider_->setValue(exposureUsToSlider(us));
         }
-        camera_.set_exposure_us(static_cast<uint32_t>(us));
+        camera_->set_exposure_us(static_cast<uint32_t>(us));
     });
 
-    const camera::Roi roi = camera_.get_roi();
+    const camera::Roi roi = camera_->get_roi();
     roi_label_ = new QLabel(group);
     roi_label_->setAccessibleName(QStringLiteral("ROI actual"));
     roi_label_->setToolTip(
@@ -223,6 +223,31 @@ void ControlPanel::setRoiLabel(const camera::Roi& roi) {
                             .arg(roi.height)
                             .arg(roi.x)
                             .arg(roi.y));
+}
+
+void ControlPanel::set_camera(camera::ICamera& camera) {
+    camera_ = &camera;
+    if (camera_ == nullptr) {
+        return;
+    }
+    const int gain = static_cast<int>(
+        std::clamp<int32_t>(camera_->get_gain(), kGainMin, kGainMax));
+    {
+        QSignalBlocker slider_blocker(gain_slider_);
+        QSignalBlocker spin_blocker(gain_spin_);
+        gain_slider_->setValue(gain);
+        gain_spin_->setValue(gain);
+    }
+    const int exposure = static_cast<int>(std::clamp<uint32_t>(
+        camera_->get_exposure_us(), static_cast<uint32_t>(kExposureUsMin),
+        static_cast<uint32_t>(kExposureUsMax)));
+    {
+        QSignalBlocker slider_blocker(exposure_slider_);
+        QSignalBlocker spin_blocker(exposure_spin_);
+        exposure_slider_->setValue(exposureUsToSlider(exposure));
+        exposure_spin_->setValue(exposure);
+    }
+    setRoiLabel(camera_->get_roi());
 }
 
 } // namespace planetcap::ui

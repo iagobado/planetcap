@@ -39,6 +39,11 @@ public:
     // Actualiza la etiqueta informativa del ROI con el ROI vigente.
     void setRoiLabel(const camera::Roi& roi);
 
+    // Cambia la cámara controlada (al seleccionar otra en MainWindow) y
+    // resincroniza sliders/campos con sus valores actuales sin disparar
+    // set_gain/set_exposure_us (QSignalBlocker).
+    void set_camera(camera::ICamera& camera);
+
     // Extremos del orden de tabulación interno del panel. MainWindow los usa
     // para encadenar el foco con la barra de pestañas del panel derecho
     // (Snapshot PNG -> pestañas). Devuelven nullptr solo antes de construir.
@@ -55,7 +60,7 @@ private:
     [[nodiscard]] static int sliderToExposureUs(int slider_pos);
     [[nodiscard]] static int exposureUsToSlider(int exposure_us);
 
-    camera::ICamera& camera_;
+    camera::ICamera* camera_{nullptr};
     QSlider* gain_slider_{nullptr};
     QSpinBox* gain_spin_{nullptr};
     QSlider* exposure_slider_{nullptr};

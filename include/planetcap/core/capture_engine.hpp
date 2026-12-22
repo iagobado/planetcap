@@ -22,7 +22,7 @@ namespace planetcap::core {
 // y un hilo consumidor (FrameRingBuffer → SerWriter).
 //
 // Precondiciones de start():
-// - `camera`, `ring` y `writer` viven más que el motor.
+// - `camera` (el activo), `ring` y `writer` viven más que el motor.
 // - camera.is_open() y el llamador ya invocó start_capture().
 // - writer.is_open(). El llamador cierra el writer después de stop().
 // - El ROI y el formato no cambian mientras el motor está en marcha.
@@ -47,11 +47,11 @@ public:
                   uint32_t grab_timeout_ms = 100,
                   uint32_t idle_sleep_us = 200,
                   PreviewBuffer* preview = nullptr)
-        : camera_(camera),
-          ring_(ring),
+        : ring_(ring),
           preview_(preview),
           grab_timeout_ms_(grab_timeout_ms),
           idle_sleep_us_(idle_sleep_us) {
+        camera_.store(&camera, std::memory_order_release);
         writer_.store(&writer, std::memory_order_release);
     }
 
@@ -73,6 +73,19 @@ public:
         return writer_.load(std::memory_order_acquire);
     }
 
+    // Intercambia la cámara activa (p. ej. al seleccionar otra cámara en la UI)
+    // de forma segura sin std::mutex: el productor la observa con acquire.
+    // Debe llamarse con el motor parado (stop() -> swap de cámara ->
+    // set_camera() -> start()); la nueva cámara debe estar abierta/capturando y
+    // su frame máximo debe caber en el ring y en scratch_.
+    void set_camera(camera::ICamera* camera) noexcept {
+        camera_.store(camera, std::memory_order_release);
+    }
+
+    [[nodiscard]] camera::ICamera* camera() const noexcept {
+        return camera_.load(std::memory_order_acquire);
+    }
+
     // Lanza los dos hilos. `max_frames == 0` no limita la captura.
     // Un frame cuenta para el límite cuando grab_frame lo entrega con tamaño válido,
     // aunque el ring lo dropee. Devuelve false si ya hay una sesión sin stop(),
@@ -82,8 +95,9 @@ public:
         if (producer_.joinable() || consumer_.joinable()) {
             return false;
         }
+        camera::ICamera* active_camera = camera_.load(std::memory_order_acquire);
         IFrameWriter* active_writer = writer_.load(std::memory_order_acquire);
-        if (!camera_.is_open() || ring_.max_frame_bytes() == 0) {
+        if (active_camera == nullptr || !active_camera->is_open() || ring_.max_frame_bytes() == 0) {
             return false;
         }
         if (active_writer != nullptr && !active_writer->is_open()) {
@@ -204,9 +218,15 @@ private:
     void produce() {
         FrameHeader header{};
         uint64_t accepted = 0;
+        camera::ICamera* active_camera = camera_.load(std::memory_order_acquire);
+        if (active_camera == nullptr) {
+            running_.store(false, std::memory_order_release);
+            producer_done_.store(true, std::memory_order_release);
+            return;
+        }
 
         while (running_.load(std::memory_order_acquire)) {
-            if (!camera_.grab_frame(header, scratch_, grab_timeout_ms_)) {
+            if (!active_camera->grab_frame(header, scratch_, grab_timeout_ms_)) {
                 continue;
             }
 
@@ -266,7 +286,7 @@ private:
         consumer_done_.store(true, std::memory_order_release);
     }
 
-    camera::ICamera& camera_;
+    std::atomic<camera::ICamera*> camera_{nullptr};
     FrameRingBuffer& ring_;
     std::atomic<IFrameWriter*> writer_{nullptr};
     PreviewBuffer* preview_;

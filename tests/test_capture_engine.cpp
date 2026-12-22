@@ -231,3 +231,57 @@ TEST(CaptureEngineTest, SwapsActiveWriterWithoutMutex) {
 
     EXPECT_EQ(after_swap, later);
 }
+
+TEST(CaptureEngineTest, SwapsCameraWithEngineStopped) {
+    constexpr uint32_t kWidthA = 16;
+    constexpr uint32_t kWidthB = 32;
+    constexpr uint32_t kHeight = 16;
+    constexpr std::size_t kFrameBytes = kWidthB * kHeight;
+
+    MockCamera camera_a(kWidthA, kHeight);
+    MockCamera camera_b(kWidthB, kHeight);
+    FrameRingBuffer ring(16, kFrameBytes);
+    NullWriter writer;
+    PreviewBuffer preview(kFrameBytes);
+
+    ASSERT_TRUE(camera_a.open());
+    ASSERT_TRUE(camera_a.start_capture());
+    ASSERT_TRUE(camera_b.open());
+    ASSERT_TRUE(camera_b.start_capture());
+
+    CaptureEngine engine(camera_a, ring, writer, 20, 20, &preview);
+    EXPECT_EQ(engine.camera(), &camera_a);
+    ASSERT_TRUE(engine.start(0));
+
+    FrameHeader header{};
+    std::vector<uint8_t> out(kFrameBytes, 0);
+    const auto deadline_a = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    bool saw_a = false;
+    while (std::chrono::steady_clock::now() < deadline_a) {
+        if (preview.try_read(header, out) && header.width == kWidthA) {
+            saw_a = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    engine.stop();
+    ASSERT_TRUE(saw_a);
+
+    // La cámara se intercambia con el motor parado y el productor la observa
+    // con acquire en el siguiente start().
+    engine.set_camera(&camera_b);
+    EXPECT_EQ(engine.camera(), &camera_b);
+    ASSERT_TRUE(engine.start(0));
+
+    bool saw_b = false;
+    const auto deadline_b = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < deadline_b) {
+        if (preview.try_read(header, out) && header.width == kWidthB) {
+            saw_b = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    engine.stop();
+    EXPECT_TRUE(saw_b);
+}

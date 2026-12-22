@@ -1,7 +1,7 @@
 #include "main_window.hpp"
+#include "camera_manager.hpp"
 #include "theme_manager.hpp"
 
-#include "planetcap/camera/mock_camera.hpp"
 #include "planetcap/core/capture_engine.hpp"
 #include "planetcap/core/null_writer.hpp"
 #include "planetcap/core/preview_buffer.hpp"
@@ -45,23 +45,21 @@ int main(int argc, char** argv) {
     planetcap::ui::ThemeManager theme_manager(app);
     theme_manager.apply(initial_theme);
 
-    planetcap::camera::MockCamera camera(640, 480);
-    camera.open();
-    camera.start_capture();
-
-    const planetcap::camera::Roi roi = camera.get_roi();
-    // 3 bytes por píxel: el asistente ADC puede pedir a la MockCamera frames
-    // RGB24 en caliente, así que ring y preview se dimensionan para el peor caso.
-    const std::size_t frame_bytes =
-        static_cast<std::size_t>(roi.width) * roi.height * 3U;
+    // Crea la MockCamera (índice 0, ya abierta y capturando) y enumera las ZWO
+    // ASI conectadas si el binario se compiló con PLANETCAP_HAS_ZWO_ASI.
+    planetcap::ui::CameraManager cameras;
+    // Peor caso entre todas las cámaras detectadas (3 bytes por píxel): permite
+    // RGB24 en la MockCamera y el ROI máximo de una ASI (p. ej. 1936×1096×3).
+    const std::size_t frame_bytes = cameras.max_frame_bytes();
 
     planetcap::core::FrameRingBuffer ring(64, frame_bytes);
     planetcap::core::NullWriter null_writer;
     planetcap::core::SerWriter ser_writer;
     planetcap::core::PreviewBuffer preview(frame_bytes);
-    planetcap::core::CaptureEngine engine(camera, ring, null_writer, 100, 200, &preview);
+    planetcap::core::CaptureEngine engine(*cameras.current(), ring, null_writer, 100, 200,
+                                          &preview);
 
-    planetcap::ui::MainWindow window(camera, ring, ser_writer, null_writer, preview, engine,
+    planetcap::ui::MainWindow window(cameras, ring, ser_writer, null_writer, preview, engine,
                                      theme_manager);
     window.show();
 
@@ -71,7 +69,7 @@ int main(int argc, char** argv) {
 
     QObject::connect(&app, &QCoreApplication::aboutToQuit, [&] {
         engine.stop();
-        camera.stop_capture();
+        cameras.close_current();
         ser_writer.close();
     });
 

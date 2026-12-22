@@ -49,6 +49,34 @@ else()
     message(STATUS "PlanetCap: soporte INDI omitido (libindi no encontrado o PLANETCAP_WITH_INDI=OFF)")
 endif()
 
+# Soporte nativo ZWO ASI (opcional): SDK C del fabricante (ASICamera2.h +
+# libASICamera2). Se aísla en la biblioteca estática planetcap_asi para que
+# planetcap_core siga sin dependencias de hardware/SDK. En Debian el SDK suele
+# instalar la cabecera en /usr/include/libasi y la librería en
+# /usr/lib/x86_64-linux-gnu/libASICamera2.so.
+option(PLANETCAP_WITH_ZWO_ASI "Compilar soporte nativo ZWO ASI si el SDK está disponible" ON)
+set(PLANETCAP_HAS_ZWO_ASI OFF)
+if(PLANETCAP_WITH_ZWO_ASI)
+    find_path(ZWO_ASI_INCLUDE_DIR ASICamera2.h PATH_SUFFIXES libasi)
+    find_library(ZWO_ASI_LIBRARY NAMES ASICamera2)
+    if(ZWO_ASI_INCLUDE_DIR AND ZWO_ASI_LIBRARY)
+        set(PLANETCAP_HAS_ZWO_ASI ON)
+    endif()
+endif()
+
+if(PLANETCAP_HAS_ZWO_ASI)
+    add_library(planetcap_asi STATIC
+        src/asi/asi_camera.cpp
+        src/asi/asi_st4_guider.cpp
+    )
+    target_include_directories(planetcap_asi PUBLIC src/asi PRIVATE ${ZWO_ASI_INCLUDE_DIR})
+    target_compile_options(planetcap_asi PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(planetcap_asi PUBLIC planetcap_core PRIVATE ${ZWO_ASI_LIBRARY})
+    message(STATUS "PlanetCap: soporte ZWO ASI habilitado (${ZWO_ASI_LIBRARY})")
+else()
+    message(STATUS "PlanetCap: soporte ZWO ASI omitido (SDK no encontrado o PLANETCAP_WITH_ZWO_ASI=OFF)")
+endif()
+
 # Ejecutable principal (UI Qt: preview OpenGL + paneles). Se omite si Qt5 no
 # está disponible o si PLANETCAP_BUILD_UI=OFF, para no romper builds de core.
 option(PLANETCAP_BUILD_UI "Construir la interfaz gráfica Qt (preview OpenGL)" ON)
@@ -80,6 +108,7 @@ if(PLANETCAP_UI_FOUND)
         src/ui/indi_server_manager.cpp
         src/ui/mount_profile_dialog.cpp
         src/ui/mount_profile_store.cpp
+        src/ui/camera_manager.cpp
         src/ui/main_window.cpp
         src/ui/theme_manager.cpp
         ${PLANETCAP_UI_RESOURCES}
@@ -91,6 +120,11 @@ if(PLANETCAP_UI_FOUND)
         target_compile_definitions(planetcap PRIVATE PLANETCAP_HAS_INDI=1)
         target_include_directories(planetcap PRIVATE src/indi)
         target_link_libraries(planetcap PRIVATE planetcap_indi)
+    endif()
+    if(PLANETCAP_HAS_ZWO_ASI)
+        target_compile_definitions(planetcap PRIVATE PLANETCAP_HAS_ZWO_ASI=1)
+        target_include_directories(planetcap PRIVATE src/asi)
+        target_link_libraries(planetcap PRIVATE planetcap_asi)
     endif()
 else()
     message(STATUS "PlanetCap: UI Qt omitida (PLANETCAP_BUILD_UI=${PLANETCAP_BUILD_UI}, Qt5_FOUND=${Qt5_FOUND})")

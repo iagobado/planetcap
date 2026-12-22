@@ -28,21 +28,27 @@ namespace planetcap::ui {
 // Pestaña "Guía" del panel derecho: calibración y auto-guiado planetario por
 // centroide, con control manual N/S/E/O.
 //
-// Flujo (origen Mock): el botón "Calibrar" ejecuta una secuencia E/O/N/S con
-// una máquina de estados temporizada por QTimer (hilo GUI) usando el centroide
-// que entrega PreviewController (~30 Hz); con las 4 mediciones llama a
-// core::calibrate_guider(). El botón "Activar auto-guiado" calcula cada
+// Flujo (orígenes Mock/ST4/INDI): el botón "Calibrar" ejecuta una secuencia
+// E/O/N/S con una máquina de estados temporizada por QTimer (hilo GUI) usando
+// el centroide que entrega PreviewController (~30 Hz); con las 4 mediciones
+// llama a core::calibrate_guider(). El botón "Activar auto-guiado" calcula cada
 // `pulse_interval_ms` el error centroide − centro del ROI y emite los pulsos
 // que devuelve core::compute_guide_correction() (o su fallback sin calibración).
 //
-// Cada pulso se entrega por `on_pulse_` (MainWindow lo enlaza con
-// IMountGuider::pulse). Al cambiar el origen a Desactivado o al cerrar la
-// ventana (shutdown()), se aborta la calibración en curso y se detienen los
-// timers limpiamente.
+// Cada pulso se entrega por `on_pulse_` (MainWindow lo enruta a
+// MockMountGuider, AsiSt4Guider o IndiMountGuider según el origen). Al cambiar
+// el origen a Desactivado o al cerrar la ventana (shutdown()), se aborta la
+// calibración en curso y se detienen los timers limpiamente.
+//
+// ST4 (Fase 3): el origen ST4 se habilita cuando la cámara activa es una ZWO ASI
+// con puerto ST4 (AsiSt4Guider); los pulsos se emiten por on_pulse_ igual que
+// con los demás orígenes. El grupo "Montura INDI" solo se muestra con origen
+// INDI.
 //
 // Teclado: Shift+flechas (↑/↓/→/←) emiten un pulso manual N/S/E/O cuando el
-// foco está dentro de la pestaña y el origen es Mock o INDI; los botones
-// enfocados responden a Espacio/Intro (que no debe disparar la grabación global).
+// foco está dentro de la pestaña y el origen está activo (Mock/ST4/INDI); los
+// botones enfocados responden a Espacio/Intro (que no debe disparar la grabación
+// global).
 //
 // INDI (Fase 3): cuando libindi está disponible se habilita el grupo "Montura
 // INDI" con selector de perfil, edición de perfiles, conectar/desconectar y
@@ -80,8 +86,9 @@ public:
     // mientras calibra o auto-guía (true = deriva activada).
     void setOnDriftEnabled(std::function<void(bool)> cb);
 
-    // Habilita/deshabilita orígenes en el combo (ST4/INDI sin hardware real se
-    // deshabilitan). Por defecto solo Mock y Desactivado están activos.
+    // Habilita/deshabilita orígenes en el combo: ST4 se habilita cuando la
+    // cámara ASI activa tiene puerto ST4; INDI si se compiló con libindi.
+    // Por defecto solo Mock y Desactivado están activos.
     void setOriginAvailability(bool mock_enabled, bool st4_enabled, bool indi_enabled);
 
     // --- Integración INDI ---

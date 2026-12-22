@@ -13,16 +13,22 @@ set(PLANETCAP_TEST_SOURCES
     test_capture_engine.cpp
     test_sequence.cpp
     test_mount_profile.cpp
+    test_asi_camera.cpp
 )
 if(PLANETCAP_HAS_INDI)
     list(APPEND PLANETCAP_TEST_SOURCES test_indi_mount_guider.cpp)
 endif()
 
 add_executable(planetcap_tests ${PLANETCAP_TEST_SOURCES})
+target_include_directories(planetcap_tests PRIVATE ${PROJECT_SOURCE_DIR}/src/asi)
 target_compile_options(planetcap_tests PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(planetcap_tests PRIVATE planetcap_core GTest::gtest_main)
 if(PLANETCAP_HAS_INDI)
     target_link_libraries(planetcap_tests PRIVATE planetcap_indi)
+endif()
+if(PLANETCAP_HAS_ZWO_ASI)
+    target_compile_definitions(planetcap_tests PRIVATE PLANETCAP_HAS_ZWO_ASI=1)
+    target_link_libraries(planetcap_tests PRIVATE planetcap_asi)
 endif()
 
 include(GoogleTest)
