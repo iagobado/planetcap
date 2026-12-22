@@ -63,3 +63,14 @@ Objetivo: Herramientas específicas para sesión de telescopio.
 - [ ] Auto-guiado planetario por centroide (mantener el planeta centrado en el ROI). **Parcial:** centroide, calibración E/O/N/S y auto-guiado funcionando contra la montura simulada en la pestaña Guía; falta hardware real.
 - [x] Ayuda al enfoque (cálculo de nitidez/contraste en tiempo real sobre el ROI): métrica **Tenengrad** (`compute_focus_metric_mono8/mono16`), pestaña **Foco** con valor actual/pico/gráfica temporal y desenfoque simulado para probar la curva desde la UI (pendiente: integración con motores de enfoque reales en Fase 3/4).
 - [x] Asistente de **ADC** (medición de dispersión entre canales Rojo y Azul): `compute_adc_separation_rgb8()` + pestaña **ADC** con diana visual, probado end-to-end contra `MockCamera` en RGB24 con dispersión simulada. Con el adaptador ZWO ASI (Fase 3) el checkbox **Modo color (RGB8)** también se muestra en cámaras en color (p. ej. ASI462MC) para medir dispersión sobre frames RGB24 reales. Pendiente: cliente INDI de cámara.
+
+## Fase 5: Mejoras Futuras (Backlog)
+Objetivo: Ampliar configuraciones, análisis de imágenes y soporte de hardware sin romper la separación core/UI ni el rendimiento del hot path.
+
+- [ ] **Configuración general y rutas personalizadas.** Permitir configurar desde la UI la ruta base por defecto tanto para los archivos de configuración (perfiles de montura, presets, etc.) como para el almacenamiento de capturas/SER (p. ej. un disco o partición dedicada como `/astronomia` en lugar de `$HOME/capturas`), con persistencia de preferencias y validación de permisos/espacio disponible.
+
+- [ ] **Plate solving integrado (tipo Ekos).**
+  - [ ] Configuración de perfiles ópticos / equipo (p. ej. Maksutov 125/1900, Newton 254/1200, multiplicador Barlow) para calcular automáticamente la escala de imagen (arcsec/px) y el campo de visión (FOV).
+  - [ ] Integración de resolución astrométrica usando mapas estelares locales o conectando con un motor externo (StellarSolver / Astrometry.net).
+
+- [ ] **Soporte ampliado de cámaras y SDKs/drivers.** Añadir soporte para más fabricantes y cámaras aprovechando los drivers/firmware ya instalados en el sistema (p. ej. QHY, Player One, SVBONY u otros SDK nativos), manteniéndolos detrás de las interfaces `ICamera`/`IMountGuider`.
