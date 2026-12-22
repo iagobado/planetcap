@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlanetCap — Captura planetaria de alto rendimiento en Linux (C++20)</title>
+  <meta name="description" content="PlanetCap: captura planetaria en Linux con núcleo C++20 lock-free y allocation-free, preview OpenGL 3.3, grabación SER v3 y guiado ST4 / INDI (KStars / Ekos).">
+  <meta name="theme-color" content="#0a0a0c">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='%23dc3c3c'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <noscript><style>.reveal{opacity:1;transform:none}</style></noscript>
+</head>
+<body id="top">
+  <a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="PlanetCap, inicio">
+      <span class="brand__mark" aria-hidden="true">◐</span>
+      <span class="brand__name">PlanetCap</span>
+    </a>
+    <nav class="topnav" aria-label="Secciones">
+      <a href="#funciones">Funciones</a>
+      <a href="#arquitectura">Arquitectura</a>
+      <a href="#inicio-rapido">Quick Start</a>
+      <a href="#estado">Roadmap</a>
+    </nav>
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false" aria-label="Alternar tema oscuro / rojo nocturno">
+      <span data-theme-label="dark" class="is-active">Dark</span>
+      <span data-theme-label="nightred">NightRed</span>
+    </button>
+  </header>
+
+  <main id="contenido">
+
+    <!-- ======================= HERO ======================= -->
+    <section class="hero">
+      <div class="wrap hero__inner">
+        <div class="hero__copy">
+          <span class="eyebrow">Captura planetaria · Linux · C++20</span>
+          <h1>Planetas a cientos de FPS, <span>sin pausas ni bloqueos</span>.</h1>
+          <p class="hero__lead">
+            PlanetCap graba planetas con un núcleo C++20 <strong>lock-free</strong> y
+            <strong>allocation-free</strong>, preview OpenGL 3.3 y guiado ST4 / INDI.
+            Pensado para sesiones nocturnas con telescopio en Debian 12.
+          </p>
+          <ul class="badges" aria-label="Tecnologías y estado">
+            <li class="badge">C++20</li>
+            <li class="badge">Qt 5.15</li>
+            <li class="badge">OpenGL 3.3</li>
+            <li class="badge">ZWO ASI</li>
+            <li class="badge">INDI / EQMod</li>
+            <li class="badge badge--ok">74/74 Tests</li>
+          </ul>
+          <div class="actions">
+            <a class="btn btn--primary" href="#arquitectura">Ver arquitectura</a>
+            <!-- Edita este enlace con la URL real de tu repositorio -->
+            <a class="btn btn--ghost" href="https://github.com/iagobado/planetcap" target="_blank" rel="noopener">Repositorio en GitHub</a>
+          </div>
+        </div>
+
+        <!-- Mockup de la UI en HTML/CSS puro -->
+        <div class="mockup reveal" aria-hidden="true">
+          <div class="mockup__titlebar">
+            <span class="mockup__dot"></span><span class="mockup__dot"></span><span class="mockup__dot"></span>
+            <span class="mockup__title">PlanetCap — ZWO ASI462MC</span>
+          </div>
+          <div class="mockup__toolbar">
+            <span class="mockup__pill">ZWO ASI462MC ▾</span>
+            <span class="mockup__pill">Actualizar</span>
+            <span class="mockup__pill">Rojo nocturno</span>
+            <span class="mockup__seg"><span class="is-on">Fit</span><span>100%</span><span>200%</span></span>
+            <span class="mockup__pill">Retícula</span>
+            <span class="mockup__pill">ROI Máx</span>
+          </div>
+          <div class="mockup__body">
+            <div class="mockup__preview">
+              <div class="reticle"><span class="reticle__ring"></span></div>
+              <div class="planet"></div>
+            </div>
+            <div class="mockup__panel">
+              <div class="mockup__group">
+                <span class="mockup__label">Ganancia</span><span class="mockup__value">120</span>
+                <div class="bar"><span style="width:62%"></span></div>
+              </div>
+              <div class="mockup__group">
+                <span class="mockup__label">Exposición</span><span class="mockup__value">8.0 ms</span>
+                <div class="bar"><span style="width:44%"></span></div>
+              </div>
+              <div class="histogram">
+                <span style="height:3%"></span><span style="height:5%"></span><span style="height:7%"></span>
+                <span style="height:9%"></span><span style="height:11%"></span><span style="height:13%"></span>
+                <span style="height:16%"></span><span style="height:20%"></span><span style="height:25%"></span>
+                <span style="height:30%"></span><span style="height:36%"></span><span style="height:42%"></span>
+                <span style="height:48%"></span><span style="height:53%"></span><span style="height:57%"></span>
+                <span style="height:60%"></span><span style="height:62%"></span><span style="height:60%"></span>
+                <span style="height:57%"></span><span style="height:53%"></span><span style="height:48%"></span>
+                <span style="height:42%"></span><span style="height:36%"></span><span style="height:30%"></span>
+                <span style="height:25%"></span><span style="height:20%"></span><span style="height:16%"></span>
+                <span style="height:13%"></span><span style="height:10%"></span><span style="height:8%"></span>
+                <span style="height:6%"></span><span style="height:4%"></span><span style="height:3%"></span>
+                <span style="height:2%"></span>
+              </div>
+              <div class="histogram__meta">Max: 214 / 255 (83%)</div>
+              <div class="tabs">
+                <span class="tab is-active">Grab.</span>
+                <span class="tab">Foco</span>
+                <span class="tab">ADC</span>
+                <span class="tab">Guía</span>
+              </div>
+              <div class="tabs__content">
+                <span class="tabs__row">Modo · Libre</span>
+                <span class="tabs__row">Objetivo · Jupiter</span>
+                <span class="tabs__row">Límite · 30 s</span>
+              </div>
+            </div>
+          </div>
+          <div class="mockup__status">
+            <span class="status">Cola: —</span>
+            <span class="status-group">
+              <span class="status">Rec: libre</span>
+              <span class="status">Foco: 142.3</span>
+              <span class="status status--on">Guía: ON</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= FUNCIONALIDADES (BENTO) ======================= -->
+    <section id="funciones" class="section">
+      <div class="wrap">
+        <div class="section__head reveal">
+          <span class="eyebrow">Funcionalidades</span>
+          <h2>Diseñado para la noche y para el rendimiento</h2>
+          <p>Un núcleo sin bloqueos para no perder frames, adaptadores de hardware aislados y asistentes planetarios en vivo.</p>
+        </div>
+
+        <div class="bento">
+          <article class="card card--engine reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="icon"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4"/><path d="M4 17l8 4 8-4"/></svg>
+            </div>
+            <h3>Motor lock-free SPSC</h3>
+            <p>
+              <code>FrameRingBuffer</code> pre-asignado y <code>CaptureEngine</code> con hilo productor y consumidor,
+              <code>PreviewBuffer</code> <em>latest-wins</em> y cero <em>allocations</em> en el hot path. Grabación
+              <strong>SER v3</strong> con secuencias automatizadas y rutas automáticas por objetivo y fecha.
+            </p>
+            <ul class="chips">
+              <li class="chip">FrameRingBuffer</li>
+              <li class="chip">CaptureEngine</li>
+              <li class="chip">PreviewBuffer</li>
+              <li class="chip">SER v3</li>
+              <li class="chip">CaptureSequence</li>
+            </ul>
+            <p class="metric">299.89 FPS · 0 dropped · 640×480 Mono8</p>
+          </article>
+
+          <article class="card card--hardware reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="icon"><rect x="3" y="7" width="18" height="12" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 7l1.5-2.5h5L16 7"/></svg>
+            </div>
+            <h3>Hardware nativo</h3>
+            <p>
+              <code>AsiCamera</code> sobre el SDK ZWO (<strong>ASI462MC</strong>) con respaldo <strong>ST4</strong> e
+              <code>IndiMountGuider</code> compatible con <strong>KStars / Ekos</strong>: servidor INDI compartido o
+              <code>indiserver</code> autónomo (<em>PulseGuide</em> + <em>Park</em>, perfil EQMod).
+            </p>
+            <ul class="chips">
+              <li class="chip">ZWO ASI SDK</li>
+              <li class="chip">ASI462MC</li>
+              <li class="chip">ST4</li>
+              <li class="chip">libindi</li>
+              <li class="chip">EQMod</li>
+              <li class="chip">indiserver</li>
+            </ul>
+          </article>
+
+          <article class="card card--assistants reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="icon"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+            </div>
+            <h3>Asistentes en vivo</h3>
+            <p>
+              <strong>Foco</strong> con métrica Tenengrad y <em>sparkline</em>, <strong>ADC</strong> midiendo la separación
+              R–B sobre RGB24 y <strong>Guía</strong> por centroide con autocalibrado E/O/N/S y auto-guiado por pulsos.
+            </p>
+            <ul class="chips">
+              <li class="chip">Tenengrad</li>
+              <li class="chip">Sparkline</li>
+              <li class="chip">ADC R–B</li>
+              <li class="chip">Centroide</li>
+              <li class="chip">Autocal. E/O/N/S</li>
+            </ul>
+          </article>
+
+          <article class="card card--interface reveal">
+            <div class="card__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" class="icon"><path d="M20 14.5A8 8 0 019.5 4a7 7 0 1010.5 10.5z"/></svg>
+            </div>
+            <h3>Interfaz nocturna</h3>
+            <p>
+              Tema <strong>NightRed</strong> real (sin blancos ni azules), layout adaptativo con preview OpenGL 3.3 y
+              barra de estado global persistente con Rec, Foco y Guía siempre a la vista.
+            </p>
+            <ul class="chips">
+              <li class="chip">NightRed</li>
+              <li class="chip">OpenGL 3.3</li>
+              <li class="chip">Layout adaptativo</li>
+              <li class="chip">Barra de estado</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= ARQUITECTURA ======================= -->
+    <section id="arquitectura" class="section">
+      <div class="wrap">
+        <div class="section__head reveal">
+          <span class="eyebrow">Arquitectura</span>
+          <h2>El núcleo no sabe de Qt ni de hardware</h2>
+          <p>Capas estrictas con dependencias hacia el interior: la UI y los adaptadores dependen del core, y el core sigue siendo testeable sin cámara física.</p>
+        </div>
+
+        <div class="arch reveal">
+          <svg class="arch__svg" viewBox="0 0 900 520" role="img" aria-label="Diagrama de arquitectura: src/ui depende de planetcap_asi y planetcap_indi, que dependen de planetcap_core; el core no depende de Qt ni de OpenGL.">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" class="arch-arrow-head"></path>
+              </marker>
+            </defs>
+
+            <g>
+              <rect x="250" y="24" width="400" height="94" rx="14" class="arch-rect arch-rect--ui"></rect>
+              <text x="450" y="58" text-anchor="middle" class="arch-title">src/ui/ · planetcap</text>
+              <text x="450" y="82" text-anchor="middle" class="arch-sub">Qt 5.15 · OpenGL 3.3 Core</text>
+              <text x="450" y="102" text-anchor="middle" class="arch-note">MainWindow · PreviewWidget · Grab / Foco / ADC / Guía</text>
+            </g>
+
+            <g>
+              <rect x="120" y="196" width="300" height="96" rx="14" class="arch-rect arch-rect--asi"></rect>
+              <text x="270" y="230" text-anchor="middle" class="arch-title">planetcap_asi</text>
+              <text x="270" y="254" text-anchor="middle" class="arch-sub">ZWO ASI SDK</text>
+              <text x="270" y="274" text-anchor="middle" class="arch-note">AsiCamera · AsiSt4Guider</text>
+            </g>
+
+            <g>
+              <rect x="480" y="196" width="300" height="96" rx="14" class="arch-rect arch-rect--indi"></rect>
+              <text x="630" y="230" text-anchor="middle" class="arch-title">planetcap_indi</text>
+              <text x="630" y="254" text-anchor="middle" class="arch-sub">libindi · PulseGuide · Park</text>
+              <text x="630" y="274" text-anchor="middle" class="arch-note">IndiMountGuider · indiserver</text>
+            </g>
+
+            <g>
+              <rect x="250" y="380" width="400" height="104" rx="14" class="arch-rect arch-rect--core"></rect>
+              <text x="450" y="414" text-anchor="middle" class="arch-title">planetcap_core</text>
+              <text x="450" y="438" text-anchor="middle" class="arch-sub">Sin Qt · Sin OpenGL · testable sin hardware</text>
+              <text x="450" y="460" text-anchor="middle" class="arch-note">RingBuffer · CaptureEngine · SER v3 · Guía · Foco · ADC</text>
+            </g>
+
+            <line x1="380" y1="118" x2="270" y2="194" class="arch-link" marker-end="url(#arrow)"></line>
+            <line x1="520" y1="118" x2="630" y2="194" class="arch-link" marker-end="url(#arrow)"></line>
+            <line x1="270" y1="292" x2="380" y2="378" class="arch-link" marker-end="url(#arrow)"></line>
+            <line x1="630" y1="292" x2="520" y2="378" class="arch-link" marker-end="url(#arrow)"></line>
+
+            <text x="450" y="162" text-anchor="middle" class="arch-deplabel">depende de</text>
+            <text x="450" y="350" text-anchor="middle" class="arch-deplabel">depende de</text>
+          </svg>
+          <p class="arch__caption">Las flechas indican dependencia. La UI y los adaptadores conocen al core; el core desconoce la UI y el hardware.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= QUICK START ======================= -->
+    <section id="inicio-rapido" class="section">
+      <div class="wrap">
+        <div class="section__head reveal">
+          <span class="eyebrow">Quick Start</span>
+          <h2>De cero a capturando en Debian 12</h2>
+          <p>Compilación con CMake + Ninja y suite de tests en verde. Solo necesitas C++20, Qt 5.15 y GoogleTest; libindi y el SDK ZWO son opcionales.</p>
+        </div>
+        <div class="code-card reveal">
+          <div class="code-card__head">
+            <span class="code-card__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="code-card__name">planetcap · bash</span>
+            <button id="copy-quickstart" class="copy-btn" type="button">Copiar</button>
+          </div>
+          <pre class="code-card__pre"><code id="quickstart-code">git clone https://github.com/iagobado/planetcap.git
+cd planetcap
+cmake -B build -G Ninja
+cmake --build build --parallel
+ctest --test-dir build --output-on-failure
+./build/planetcap --theme nightred</code></pre>
+        </div>
+        <div class="callout reveal">
+          <strong>Nota udev (cámaras ZWO ASI):</strong> para abrir la cámara USB como usuario normal instala las reglas
+          <code>asi.rules</code> del fabricante en <code>/lib/udev/rules.d/</code> o <code>/etc/udev/rules.d/</code>.
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= ESTADO Y ROADMAP ======================= -->
+    <section id="estado" class="section">
+      <div class="wrap">
+        <div class="section__head reveal">
+          <span class="eyebrow">Estado y hoja de ruta</span>
+          <h2>Lo que ya funciona y lo que viene</h2>
+        </div>
+        <div class="roadmap">
+          <article class="roadmap__col roadmap__col--done reveal">
+            <h3><span class="dot dot--done" aria-hidden="true"></span>Completado · Fases 0–3</h3>
+            <ul class="checks">
+              <li>Motor core lock-free y benchmark (299.89 FPS, 0 dropped)</li>
+              <li>Grabación SER v3 y secuencias con rutas automáticas</li>
+              <li>UI Qt 5.15 + preview OpenGL 3.3, temas Dark / NightRed</li>
+              <li>Asistentes Foco (Tenengrad), ADC (R–B) y Guía (centroide)</li>
+              <li>ZWO ASI nativo + ST4 y cliente INDI (PulseGuide, Park, indiserver)</li>
+              <li>74/74 tests en verde</li>
+            </ul>
+          </article>
+          <article class="roadmap__col roadmap__col--todo reveal">
+            <h3><span class="dot dot--todo" aria-hidden="true"></span>Pendiente · Fase 4</h3>
+            <ul class="todos">
+              <li>Cliente INDI de cámara para fabricantes no nativos</li>
+              <li>Integración con motores de enfoque reales</li>
+              <li>Auto-guiado planetario contra hardware real (validado en simulación)</li>
+              <li>Soporte para otros fabricantes de cámaras</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer__inner">
+      <div class="footer__brand">
+        <span class="brand"><span class="brand__mark" aria-hidden="true">◐</span><span class="brand__name">PlanetCap</span></span>
+        <p>Captura planetaria de alto rendimiento en Linux · C++20 / Qt 5.15.</p>
+      </div>
+      <nav class="footer__links" aria-label="Enlaces del proyecto">
+        <a href="https://github.com/iagobado/planetcap" target="_blank" rel="noopener">Repositorio en GitHub</a>
+        <a href="https://github.com/iagobado/planetcap/blob/main/docs/ROADMAP.md" target="_blank" rel="noopener">Roadmap</a>
+        <a href="https://github.com/iagobado/planetcap/blob/main/docs/UI_DESIGN.md" target="_blank" rel="noopener">Diseño UI</a>
+        <a href="https://github.com/iagobado/planetcap/blob/main/docs/CLASES.md" target="_blank" rel="noopener">Clases</a>
+      </nav>
+    </div>
+    <div class="footer__bottom">
+      <span>© <span id="year">2026</span> PlanetCap · Hecho para sesiones nocturnas</span>
+      <span>Licencia: consultar el repositorio</span>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
+
+
+
+
+
