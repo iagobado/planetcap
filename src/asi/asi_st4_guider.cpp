@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Jaime Soto Cortés
+
 #include "asi_st4_guider.hpp"
 
 #include "asi_camera.hpp"

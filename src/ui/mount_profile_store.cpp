@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Jaime Soto Cortés
+
 #include "mount_profile_store.hpp"
 
 #include <QDir>

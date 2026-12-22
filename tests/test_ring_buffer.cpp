@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Jaime Soto Cortés
+
 #include "planetcap/core/ring_buffer.hpp"
 #include <gtest/gtest.h>
 #include <vector>

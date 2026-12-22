@@ -81,3 +81,5 @@ Suite actual: **74/74** tests en verde con soporte INDI + ZWO ASI; **72/72** si 
 ## Licencia
 
 PlanetCap está desarrollado por **Jaime Soto Cortés** y se distribuye bajo la **GNU General Public License v3.0 (GPL-3.0)**. El texto completo de la licencia está en [`LICENSE`](./LICENSE).
+
+Todos los archivos fuente (`.hpp` y `.cpp`) incluyen en su cabecera el identificador SPDX `// SPDX-License-Identifier: GPL-3.0-or-later` y la línea `// Copyright (C) 2026 Jaime Soto Cortés`.

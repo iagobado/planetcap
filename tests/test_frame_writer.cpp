@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Jaime Soto Cortés
+
 #include "planetcap/core/frame_writer.hpp"
 #include "planetcap/core/null_writer.hpp"
 #include "planetcap/core/ser_writer.hpp"

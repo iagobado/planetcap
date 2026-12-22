@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Jaime Soto Cortés
+
 #include "planetcap/camera/mock_camera.hpp"
 #include "planetcap/core/capture_engine.hpp"
 #include "planetcap/core/capture_paths.hpp"
