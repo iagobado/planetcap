@@ -1,5 +1,7 @@
 # PlanetCap
 
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](./LICENSE)
+
 Aplicación de **captura planetaria de alto rendimiento** en **C++20 / Qt 5.15** para Linux (Debian 12), pensada para sesiones nocturnas con telescopio. El núcleo (`planetcap_core`) está aislado de Qt/OpenGL y de los SDKs de hardware para poder testearse sin cámara física.
 
 ## Características principales
@@ -75,3 +77,7 @@ Para abrir la cámara USB como usuario normal, el SDK ZWO requiere las reglas ud
 ## Estado de los tests
 
 Suite actual: **74/74** tests en verde con soporte INDI + ZWO ASI; **72/72** si el SDK ZWO no está disponible (las pruebas puras de ASI corren igualmente). El detalle por módulo está en `docs/CLASES.md` y el estado de las fases en `docs/ROADMAP.md`.
+
+## Licencia
+
+PlanetCap está desarrollado por **Jaime Soto Cortés** y se distribuye bajo la **GNU General Public License v3.0 (GPL-3.0)**. El texto completo de la licencia está en [`LICENSE`](./LICENSE).
