@@ -110,6 +110,13 @@ public:
     [[nodiscard]] core::GuideOrigin origin() const noexcept { return origin_; }
     [[nodiscard]] std::optional<core::MountProfile> currentProfile() const;
 
+    // Estado de guiado para indicadores externos (p. ej. la barra de estado de
+    // MainWindow). Solo hilo GUI, lecturas O(1) y allocation-free.
+    [[nodiscard]] bool isCalibrating() const noexcept { return calibrating_; }
+    [[nodiscard]] bool isAutoGuiding() const noexcept { return auto_running_; }
+    // Último error centroide − centro del ROI en píxeles (0 si no hay medición).
+    [[nodiscard]] double lastErrorPx() const noexcept { return last_error_px_; }
+
     // Callbacks INDI (todos desde el hilo GUI).
     void setOnIndiConnect(std::function<void(const core::MountProfile&)> cb);
     void setOnIndiDisconnect(std::function<void()> cb);
@@ -185,6 +192,8 @@ private:
 
     // Estado de la calibración (secuencia E/O/N/S).
     bool calibrating_{false};
+    // Último error (px) calculado en onAutoTimer(); 0 cuando no hay auto-guiado.
+    double last_error_px_{0.0};
     int calib_index_{0}; // 0=E, 1=O, 2=N, 3=S
     int calib_wait_ticks_{0};
     uint32_t calib_pulse_ms_{0};

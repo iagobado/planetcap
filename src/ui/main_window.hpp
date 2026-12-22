@@ -14,6 +14,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <thread>
@@ -108,6 +109,9 @@ private:
     void takeSnapshot();
     void onStats(const PreviewController::Stats& stats);
     void onSequencePoll();
+    // Refresca los indicadores permanentes de la barra de estado (grabación,
+    // foco y guiado); solo repinta el texto que cambia.
+    void updateStatusIndicator();
     void updateTheme(Theme theme);
     // Aplica un ROI seleccionado en el preview (coordenadas locales al frame
     // mostrado) deteniendo/reiniciando la captura de forma segura. Se ignora
@@ -180,6 +184,11 @@ private:
     QLabel* drop_label_{nullptr};
     QLabel* rec_label_{nullptr};
     QLabel* queue_label_{nullptr};
+    // Indicadores permanentes de la barra de estado (esquina derecha):
+    // grabación/secuencia, nitidez (foco) y estado de guiado.
+    QLabel* rec_status_label_{nullptr};
+    QLabel* focus_status_label_{nullptr};
+    QLabel* guide_status_label_{nullptr};
     PreviewController* controller_{nullptr};
 
     // Montura simulada (solo con MockCamera). Se destruye antes que la cámara
@@ -204,6 +213,15 @@ private:
 
     ActiveCapture active_capture_{ActiveCapture::None};
     QString recording_path_;
+    // Refresco suave (~500 ms) de los indicadores de la barra de estado.
+    QTimer status_poll_timer_;
+    // Caché de los últimos valores mostrados para no repintar texto redundante.
+    double last_focus_value_{0.0};
+    bool has_focus_{false};
+    std::chrono::steady_clock::time_point libre_start_tp_{};
+    QString last_rec_status_;
+    QString last_focus_status_;
+    QString last_guide_status_;
 };
 
 } // namespace planetcap::ui

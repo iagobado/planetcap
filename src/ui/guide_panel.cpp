@@ -580,12 +580,14 @@ void GuidePanel::onAutoToggled(bool checked) {
             return;
         }
         auto_running_ = true;
+        last_error_px_ = 0.0;
         auto_button_->setText(QStringLiteral("Desactivar auto-guiado"));
         auto_timer_->start(
             static_cast<int>(std::max(kMinIntervalMs, currentConfig().pulse_interval_ms)));
         updateMockDrift();
     } else {
         auto_running_ = false;
+        last_error_px_ = 0.0;
         auto_timer_->stop();
         auto_button_->setText(QStringLiteral("Activar auto-guiado"));
         updateMockDrift();
@@ -713,6 +715,7 @@ void GuidePanel::onAutoTimer() {
         return;
     }
     if (!last_centroid_.has_value() || roi_width_ == 0 || roi_height_ == 0) {
+        last_error_px_ = 0.0;
         status_label_->setText(QStringLiteral("Error: — px · Último pulso: — ms"));
         return;
     }
@@ -737,13 +740,15 @@ void GuidePanel::onAutoTimer() {
                   static_cast<uint32_t>(dec_abs));
     }
     const uint32_t last_ms = static_cast<uint32_t>(std::max(ra_abs, dec_abs));
+    last_error_px_ = std::hypot(err_x, err_y);
     status_label_->setText(QStringLiteral("Error: %1 px · Último pulso: %2 ms")
-                               .arg(std::hypot(err_x, err_y), 0, 'f', 2)
+                               .arg(last_error_px_, 0, 'f', 2)
                                .arg(last_ms));
 }
 
 void GuidePanel::stopAutoguide() {
     auto_running_ = false;
+    last_error_px_ = 0.0;
     auto_timer_->stop();
     if (auto_button_->isChecked()) {
         QSignalBlocker blocker(auto_button_);

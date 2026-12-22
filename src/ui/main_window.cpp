@@ -40,6 +40,7 @@
 #include <QSlider>
 #include <QSplitter>
 #include <QStatusBar>
+#include <QStyle>
 #include <QStringList>
 #include <QTabBar>
 #include <QTabWidget>
@@ -339,7 +340,11 @@ MainWindow::MainWindow(CameraManager& cameras,
     controller_ = new PreviewController(
         preview_, ring_, engine_, *preview_widget_, *histogram_widget_,
         [this](const PreviewController::Stats& stats) { onStats(stats); },
-        [this](double focus) { focus_panel_->addSample(focus); },
+        [this](double focus) {
+            has_focus_ = true;
+            last_focus_value_ = focus;
+            focus_panel_->addSample(focus);
+        },
         [this](const std::optional<core::Centroid>& centroid) {
             guide_panel_->addCentroid(centroid);
         },
@@ -362,9 +367,35 @@ MainWindow::MainWindow(CameraManager& cameras,
     queue_label_ = new QLabel(QStringLiteral("Cola: —"), this);
     statusBar()->addWidget(queue_label_);
 
+    // Indicadores globales permanentes a la derecha: grabación/secuencia,
+    // nitidez (foco) y estado de guiado. Se refrescan con un QTimer suave para
+    // no repintar texto en cada frame (~30 Hz) y solo se actualiza lo que cambia.
+    rec_status_label_ = new QLabel(this);
+    rec_status_label_->setAccessibleName(QStringLiteral("Estado de grabación"));
+    rec_status_label_->setToolTip(
+        QStringLiteral("Grabación: libre, cronómetro de grabación o paso de secuencia"));
+    focus_status_label_ = new QLabel(this);
+    focus_status_label_->setAccessibleName(QStringLiteral("Valor de nitidez"));
+    focus_status_label_->setToolTip(
+        QStringLiteral("Valor actual de nitidez (Tenengrad) del frame"));
+    guide_status_label_ = new QLabel(this);
+    guide_status_label_->setAccessibleName(QStringLiteral("Estado de guiado"));
+    guide_status_label_->setToolTip(
+        QStringLiteral("Guiado: OFF, CAL (calibrando) u ON con error en px"));
+    statusBar()->addPermanentWidget(rec_status_label_);
+    statusBar()->addPermanentWidget(focus_status_label_);
+    statusBar()->addPermanentWidget(guide_status_label_);
+
     // Sondeo periódico del SequenceRunner mientras corre una secuencia.
     sequence_poll_timer_.setInterval(200);
     connect(&sequence_poll_timer_, &QTimer::timeout, this, [this] { onSequencePoll(); });
+
+    // Refresco suave de los indicadores globales de la barra de estado.
+    status_poll_timer_.setInterval(500);
+    connect(&status_poll_timer_, &QTimer::timeout, this,
+            [this] { updateStatusIndicator(); });
+    status_poll_timer_.start();
+    updateStatusIndicator();
 
     controller_->start();
 }
@@ -516,6 +547,7 @@ void MainWindow::startLibreRecording() {
     }
 
     active_capture_ = ActiveCapture::Libre;
+    libre_start_tp_ = std::chrono::steady_clock::now();
     recording_path_ = QString::fromStdString(path);
     grab_panel_->setBusy(true);
     control_panel_->setRecording(true);
@@ -579,6 +611,65 @@ QString MainWindow::formatElapsed(uint32_t elapsed_ms) {
     return QStringLiteral("%1:%2")
         .arg(minutes, 2, 10, QLatin1Char('0'))
         .arg(seconds, 2, 10, QLatin1Char('0'));
+}
+
+void MainWindow::updateStatusIndicator() {
+    // --- Grabación / secuencia ---
+    bool recording = false;
+    QString rec_text = QStringLiteral("Rec: libre");
+    if (active_capture_ == ActiveCapture::Libre) {
+        recording = true;
+        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - libre_start_tp_);
+        // Acota a 32 bits (~99 h) para reutilizar formatElapsed().
+        const auto ms = static_cast<uint32_t>(
+            std::clamp<long long>(elapsed.count(), 0, 359999000LL));
+        rec_text = QStringLiteral("Rec: %1").arg(formatElapsed(ms));
+    } else if (active_capture_ == ActiveCapture::Sequence) {
+        recording = true;
+        std::size_t step = 1;
+        std::size_t total = 1;
+        if (runner_) {
+            total = std::max<std::size_t>(1, runner_->total_steps());
+            step = std::min(runner_->current_step() + 1, total);
+        }
+        rec_text = QStringLiteral("Sec: %1/%2")
+                       .arg(static_cast<qulonglong>(step))
+                       .arg(static_cast<qulonglong>(total));
+    }
+    if (last_rec_status_ != rec_text) {
+        last_rec_status_ = rec_text;
+        rec_status_label_->setText(rec_text);
+    }
+    if (rec_status_label_->property("recording").toBool() != recording) {
+        rec_status_label_->setProperty("recording", recording);
+        rec_status_label_->style()->unpolish(rec_status_label_);
+        rec_status_label_->style()->polish(rec_status_label_);
+    }
+
+    // --- Foco ---
+    const QString focus_text =
+        has_focus_ ? QStringLiteral("Foco: %1").arg(last_focus_value_, 0, 'f', 1)
+                   : QStringLiteral("Foco: —");
+    if (last_focus_status_ != focus_text) {
+        last_focus_status_ = focus_text;
+        focus_status_label_->setText(focus_text);
+    }
+
+    // --- Guiado ---
+    QString guide_text;
+    if (guide_panel_->isCalibrating()) {
+        guide_text = QStringLiteral("Guía: CAL");
+    } else if (guide_panel_->isAutoGuiding()) {
+        guide_text = QStringLiteral("Guía: ON (err %1 px)")
+                         .arg(guide_panel_->lastErrorPx(), 0, 'f', 2);
+    } else {
+        guide_text = QStringLiteral("Guía: OFF");
+    }
+    if (last_guide_status_ != guide_text) {
+        last_guide_status_ = guide_text;
+        guide_status_label_->setText(guide_text);
+    }
 }
 
 void MainWindow::startSequence() {

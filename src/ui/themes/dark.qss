@@ -285,3 +285,19 @@ QScrollBar::add-page:vertical,
 QScrollBar::sub-page:vertical {
     background: none;
 }
+
+QStatusBar {
+    background-color: #1e1e1e;
+    border: none;
+}
+
+QStatusBar QLabel {
+    color: #c8c8d0;
+    padding: 0 6px;
+}
+
+/* Grabación/secuencia activa resaltada en la barra de estado. */
+QStatusBar QLabel[recording="true"] {
+    color: #ff6060;
+    font-weight: bold;
+}
